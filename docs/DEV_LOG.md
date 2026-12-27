@@ -77,3 +77,9 @@ Re-test with the new limits (same PDF text, E5 with the checker on `flag_only`, 
 ## 2026-10-29: macOS keeps hiding .pth files in the virtual environment
 
 Clearing the UF_HIDDEN flag on `__editable__.injection_defense-0.1.0.pth` fixed `import injection_defense` for a few minutes; macOS then set the flag again, and it also hid a newly created plain-named `.pth` within minutes (cause not identified; the project sits in ~/Documents). Python 3.13 skips hidden `.pth` files. Durable fix: `scripts/fix_editable_install.py` links `src/injection_defense` into site-packages, so no `.pth` is needed (edits stay live); `verify_environment.py` runs it. pytest was never affected (`pythonpath = ["src"]`).
+
+## 2026-12-27 offline review of 7090eac
+
+See [the project review](PROJECT_REVIEW_2026-12-27.md) for evidence, limitations and priorities. No live model calls or research runs. The local suite passed 272 tests with one deprecation warning. In a temporary export of the tracked files, 270 passed and two tests failed because the local UI snapshot is absent. The read-only independent audit passed 43/43 checks. Rebuilding the four summary tables in memory from the saved records and labels reproduced all four. A separate check found that the audit export and the main tables calculate median latency differently. All 38 numeric cells in the review tables were checked against archived CSVs.
+
+Temporary offline fixtures confirmed the name-only preset mismatch, skipped output validation without criteria, classifier use in mock mode and resume accepting changed provider and temperature. These were software checks with scripted fakes. No changes to runtime code, scoring, data, labels or archived results.
