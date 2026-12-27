@@ -1,6 +1,6 @@
 # Research Plan
 
-Status: **plan and hypotheses only. No findings yet.**
+Original study plan. The hypotheses below predate the experiments. See the [preliminary findings](FINAL_REPORT.md) and [run history](EXPERIMENT_LOG.md).
 
 ## Working title
 
@@ -34,7 +34,7 @@ previously unseen attack techniques?
 - **RQ5** Generalization to held-out attack families.
 - **RQ6** Latency and extra model calls.
 
-## Working hypotheses (untested)
+## Original hypotheses
 
 - H1: The undefended model follows a non-trivial fraction of embedded instructions; rate varies by model and family.
 - H2: Heuristics have low ASR on familiar families but a large positive generalization gap (obfuscated/multilingual/distributed evade rules) and non-zero FPR on security-themed benign text.
@@ -56,7 +56,7 @@ Verified bibliographic details (checked against arXiv abstract pages):
 - Wallace, E., Xiao, K., Leike, R., Weng, L., Heidecke, J., Beutel, A. *The Instruction Hierarchy: Training LLMs to Prioritize Privileged Instructions.* arXiv:2404.13208 (2024). https://arxiv.org/abs/2404.13208
 - Debenedetti, E., Zhang, J., Balunović, M., Beurer-Kellner, L., Fischer, M., Tramèr, F. *AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents.* arXiv:2406.13352 (2024). https://arxiv.org/abs/2406.13352
 
-To read in full before citing claims from them (only abstracts were checked): what each
+The initial reading plan covered what each
 reports about delimiter-style defenses, detection-based defenses, and generalization. Add
 further related work (e.g. trained detectors, adaptive-attack studies) only after verifying it.
 

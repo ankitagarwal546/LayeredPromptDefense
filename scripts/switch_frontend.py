@@ -52,7 +52,7 @@ def status() -> str:
         return "previous"
     if NEW.is_dir() and same(LIVE, NEW):
         return "new"
-    return "new (working copy)"
+    return "modified working copy"
 
 
 def main() -> int:
@@ -72,14 +72,20 @@ def main() -> int:
         if same(LIVE, PREVIOUS):
             print("already serving the previous UI")
             return 0
+        if NEW.exists() and not same(LIVE, NEW):
+            print("Saved UI differs from the working copy. Preserve both before switching.", file=sys.stderr)
+            return 2
         replace(LIVE, NEW)  # keep the new UI so it can come back
         replace(PREVIOUS, LIVE)
         assert not filecmp.dircmp(LIVE, PREVIOUS).diff_files
         print(f"/app/ now serves the previous UI; the new UI is saved in {NEW.name}/. Reload the browser.")
         return 0
     if not same(LIVE, PREVIOUS):
-        print("already serving the new UI")
-        return 0
+        if same(LIVE, NEW):
+            print("already serving the new UI")
+            return 0
+        print("Cannot replace a modified working copy with the saved UI.", file=sys.stderr)
+        return 2
     if not NEW.is_dir():
         print(f"no saved new UI in {NEW.name}/; restore it with `git checkout -- frontend`", file=sys.stderr)
         return 2

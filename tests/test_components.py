@@ -282,12 +282,15 @@ def test_transformers_adapter_errors_are_not_benign_verdicts():
     assert wrong.status == "error" and wrong.flagged is None and "no 'INJECTION' label" in wrong.explanation
 
 
-def test_transformers_provider_is_unavailable_without_a_model_or_library(settings):
+def test_transformers_provider_is_unavailable_without_a_model_or_library(settings, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "transformers", None)
     s = settings.model_copy(update={"classifier_provider": "transformers"})
     clf = create_classifier(s)
     assert isinstance(clf, UnavailableClassifier) and "CLASSIFIER_MODEL" in clf.reason
     s2 = s.model_copy(update={"classifier_model": "some/model"})
-    clf2 = create_classifier(s2)  # transformers is not installed in this environment
+    clf2 = create_classifier(s2)
     assert isinstance(clf2, UnavailableClassifier)
     assert clf2.detect("x").status == "unavailable"
 

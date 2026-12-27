@@ -8,6 +8,7 @@ import uuid
 
 from injection_defense.config import DefenseConfig
 from injection_defense.defenses.base import Detector
+from injection_defense.defenses.classifier import offline_checker
 from injection_defense.defenses.heuristic import NEUTRAL_REDACTION, REDACTION, HeuristicDetector, redact_matches
 from injection_defense.defenses.output_validator import OutputValidator
 from injection_defense.defenses.runtime_guard import canary_instruction, check_output, new_canary
@@ -47,6 +48,8 @@ class DefensePipeline:
         self.config = config
         self.role = role  # None = the evaluated summarization role line (see structural.GENERAL_ROLE)
         self.heuristic = heuristic or HeuristicDetector.for_version(config.heuristic_rules)
+        if llm.is_mock and config.classifier:
+            classifier = offline_checker()
         # A prompt-based classifier follows the configured prompt version; other detectors are used as given.
         self.classifier = classifier.with_prompt(config.classifier_prompt) if hasattr(classifier, "with_prompt") else classifier
         self.validator = validator or OutputValidator()

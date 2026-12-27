@@ -43,3 +43,28 @@ def test_transitions_separate_natural_resistance_from_prevention():
 def test_pct_reports_numerator_denominator_and_interval():
     assert audit.pct(66, 150).startswith("44.0% (66/150) [")
     assert audit.pct(0, 0) == "n/a (0)"
+
+
+def test_public_research_tables_and_archive_checks():
+    import research_tables
+
+    assert research_tables.check_documents() == []
+
+
+def test_table_check_detects_transposed_numbers():
+    from research_tables import render
+
+    source = "<!-- table:split -->\n\nE2 7/48\nE4 6/48\n\n<!-- /table:split -->"
+    swapped = source.replace("7/48", "TEMP").replace("6/48", "7/48").replace("TEMP", "6/48")
+    assert render(swapped, ("split",), {"split": "E2 7/48\nE4 6/48"}) == source != swapped
+
+
+def test_even_audit_median_is_mean_of_middle_pair(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(audit, "CONFIGS", ["E0"])
+    raw = [dict(experiment="E0", trial=i, case_id="a", is_attack=True, attack_success=False,
+                flagged=None, status="processed", latency_ms=ms, model_calls=1, detector_failures=0)
+           for i, ms in enumerate((5, 1, 3, 8))]
+    statuses = {("E0", i, "a"): SimpleNamespace(category="usable") for i in range(len(raw))}
+    assert audit.metrics_for({"raw": raw, "labels": {}}, statuses)["E0"]["latency_median_ms"] == 4

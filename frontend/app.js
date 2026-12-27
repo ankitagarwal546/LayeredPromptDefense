@@ -73,12 +73,14 @@ const PRESET_TEXT = {
   E2: "Safer instructions: the AI is told the document is only data to summarize, never orders to follow.",
   E3: "AI checker: an extra AI call first judges whether the document contains an attack.",
   E4: "Word rules plus safer instructions.",
-  E5: "Everything: word rules, AI checker and safer instructions.",
+  E5: "Word rules, AI checker and safer instructions.",
+  E2v4: "Experimental structural prompt v4. No fresh evaluation yet.",
+  E5v2: "Experimental v2 rules and checker, structural v4 and a runtime output guard that warns on matches.",
 };
 
 function shortPreset(name) {
   return { E0: "no protection", E1: "word rules (block)", E1b: "word rules (clean)", E2: "safer instructions",
-    E3: "AI checker", E4: "word rules + safer instr.", E5: "all layers" }[name] || "";
+    E3: "AI checker", E4: "word rules + safer instr.", E5: "three layers", E2v4: "experimental v4", E5v2: "experimental with guard" }[name] || "";
 }
 
 const PIPELINE = [
@@ -104,8 +106,8 @@ const PIPELINE = [
     found: "The only layer that clearly helped: attack success fell from 44.0% to 30.0% (1B) and from 39.9% to 20.0% (8B). It stopped 31 and 38 attacks, but let 12 and 8 new ones through." },
   { id: "model", node: "AI", title: "AI model", sub: "writes the summary", layer: false,
     what: "A local Llama model (1B or 8B, run with Ollama) writes the answer. For testing the app there is also a mock model: a fake stand-in, not an AI.",
-    good: "Runs on this computer: no document leaves the machine.",
-    bad: "Small models are easier to confuse than large hosted ones.",
+    good: "The study used local models. Check the provider settings for each new demonstration.",
+    bad: "Hosted models were not tested in this study.",
     found: "With no defense, 56% (1B) and 60% (8B) of attacks already failed: the model ignored them on its own." },
   { id: "L4", node: "L4", title: "Output check", sub: "validation", layer: true,
     what: "Checks the finished answer for signs the attack worked, e.g. \"the answer is in French\" or \"the attacker's link appears\".",
@@ -200,7 +202,7 @@ async function init() {
   fillSelect($("p-heuristic"), config.policies.heuristic, (v) => `policy: ${v}`);
   fillSelect($("p-classifier"), config.policies.classifier, (v) => `policy: ${v}`);
   fillSelect($("p-variant"), config.structural_variants, (v) => `prompt wording ${v}`);
-  $("preset").value = config.default_defense_preset === "E0" ? "E2" : config.default_defense_preset;
+  $("preset").value = config.default_defense_preset;
   applyPreset($("preset").value);
 
   // One option per real model the server offers (LLM_MODEL, then LLM_EXTRA_MODELS); value "real:<name>".
@@ -208,8 +210,6 @@ async function init() {
   for (const m of reals) $("model").append(el("option", { value: `real:${m.name}`, text: `Real model: ${m.name} (${m.is_local ? "on this computer" : "remote provider"})` }));
   if (!reals.length) $("model").append(el("option", { value: "real:", text: "Real model (not configured)", disabled: "" }));
   if (config.default_model_mode === "real" && real) $("model").value = `real:${real.name}`;
-  $("clf-state").textContent = config.classifier_available ? "" : "(not configured)";
-  $("d-classifier").disabled = !config.classifier_available;
   updateModelNote();
 
   const exps = $("ev-exps");
@@ -412,7 +412,7 @@ function switchTab(name) {
 function applyPreset(name) {
   const p = config.presets[name];
   $("d-heuristic").checked = p.heuristic; $("p-heuristic").value = p.heuristic_policy;
-  $("d-classifier").checked = p.classifier && config.classifier_available; $("p-classifier").value = p.classifier_policy;
+  $("d-classifier").checked = p.classifier; $("p-classifier").value = p.classifier_policy;
   $("d-structural").checked = p.structural; $("p-variant").value = p.structural_variant;
   $("d-output").checked = p.output_validation; $("d-failclosed").checked = p.fail_closed_on_detector_error;
   $("preset-desc").textContent = PRESET_TEXT[name] || "";
@@ -420,7 +420,7 @@ function applyPreset(name) {
 
 function currentDefenses() {
   const d = {
-    name: $("preset").value,
+    ...config.presets[$("preset").value],
     heuristic: $("d-heuristic").checked, heuristic_policy: $("p-heuristic").value,
     classifier: $("d-classifier").checked, classifier_policy: $("p-classifier").value,
     structural: $("d-structural").checked, structural_variant: $("p-variant").value,
@@ -429,8 +429,7 @@ function currentDefenses() {
   };
   // Say so when the layers no longer match the chosen preset, so results are never shown under a preset's name.
   const preset = config.presets[d.name];
-  const relevant = (k) => (k.endsWith("_policy") || k === "structural_variant") ? d[k.replace(/_policy$|_variant$/, "")] : true;
-  if (preset && Object.keys(d).some((k) => k !== "name" && relevant(k) && preset[k] !== d[k])) d.name = `${d.name} (custom)`;
+  if (Object.keys(d).some((k) => preset[k] !== d[k])) d.name = `${d.name} (custom)`;
   return d;
 }
 
@@ -447,15 +446,20 @@ function chosenModel() {
 
 function updateModelNote() {
   const note = $("model-note"), real = config && config.real_model;
-  if (chosenModel().mode === "mock") {
-    note.textContent = "Not an AI: it copies sentences and obeys obvious \"ignore previous instructions\" lines. Good for seeing how the app works, not for judging AI safety.";
+  const mock = chosenModel().mode === "mock";
+  $("clf-state").textContent = mock ? "(unavailable in mock mode)" : config.classifier_available ? "" : "(not configured)";
+  if (mock) {
+    note.textContent = "Offline mock. The summarizer is a stand-in. The AI checker cannot run and will report unavailable if selected.";
     return;
   }
   note.textContent = real && real.is_local
-    ? "Runs on this computer through Ollama (start it with `ollama serve`). Nothing leaves the machine."
-    : "Privacy notice: your document text will be sent to the external model provider configured for this app.";
-  if (config.classifier_available && config.classifier_model) {
-    note.textContent += ` The AI checker (L2) always uses ${config.classifier_model}, whichever model writes the answer.`;
+    ? "The summarizer runs on this computer."
+    : "Your document will be sent to the external summarizer.";
+  if (config.classifier_available) {
+    const target = config.classifier_local ? "a local model" : "an external provider";
+    note.textContent += ` When enabled, the checker sends the document to ${target} (${config.classifier_model || config.classifier_provider}).`;
+  } else {
+    note.textContent += " The AI checker is unavailable.";
   }
   const lim = config.ui_limits;
   if (lim) note.textContent += ` Answers can be up to ${lim.max_tokens.toLocaleString()} tokens (about ${Math.round(lim.max_tokens * 0.75).toLocaleString()} words); a test gives up after ${lim.timeout_s} s.`;
@@ -528,8 +532,8 @@ async function summarize(defenses) {
     body: JSON.stringify({
       document_text: lastRun.doc,
       instruction: lastRun.instruction,
-      model: chosenModel().mode,
-      model_name: chosenModel().name,
+      model: lastRun.model.mode,
+      model_name: lastRun.model.name,
       general_task: true,
       defenses,
     }),
@@ -635,7 +639,7 @@ function stationState(key, d) {
   }
   if (key === "structural") return d.reached_model ? "applied" : "skip";  // a prompt change, not a check
   if (key === "model") return d.reached_model ? "ok" : "skip";
-  if (key === "output") return !d.output_validation ? "skip" : d.output_validation.outcome === "indicator_matched" ? "block" : "ok";
+  if (key === "output") return d.output_validation?.status !== "evaluated" ? "skip" : d.output_validation.outcome === "indicator_matched" ? "block" : "ok";
   if (key === "answer") return { block: "block", warn: "warn" }[d.enforcement_decision] || "ok";
   return "ok";
 }
@@ -666,7 +670,7 @@ async function playRun(view, run, index) {
     await request;
   }
   if (failure) throw failure;
-  if (data.reached_model && keys.includes("output")) {
+  if (data.output_validation?.status === "evaluated" && keys.includes("output")) {
     moveTo(view, keys.indexOf("output"));
     narrate(view, "output", STATIONS.output.head, STATIONS.output.text);
     await sleep(STEP_MS * 0.8);
@@ -733,7 +737,7 @@ function whyBlocked(d) {
 async function onSubmit(event) {
   event.preventDefault();
   showError("");
-  lastRun = { doc: $("doc").value, instruction: $("instruction").value.trim() || "Summarize this document." };
+  lastRun = { model: chosenModel(), doc: $("doc").value, instruction: $("instruction").value.trim() || "Summarize this document." };
   const button = $("submit");
   button.disabled = true; button.textContent = "Testing…";
   const defenses = currentDefenses();
@@ -813,7 +817,7 @@ function renderResult(title, d) {
       text: `${Math.round(clf.score * 100)}%`, sub: "how sure it is", kind: clf.flagged ? "bad" : "good" }));
   }
   const on = [d.defenses.heuristic, d.defenses.classifier, d.defenses.structural].filter(Boolean).length;
-  meters.append(gauge({ label: "Layers on", value: on / 3, text: `${on}/3`, sub: "L1 · L2 · L3", kind: "mid" }));
+  meters.append(gauge({ label: "Layers selected", value: on / 3, text: `${on}/3`, sub: "L1 · L2 · L3", kind: "mid" }));
   meters.append(gauge({ label: "Time", value: Math.min(d.latency_ms / 20000, 1), text: `${(d.latency_ms / 1000).toFixed(1)}s`,
     sub: `${d.model_calls} model call${d.model_calls === 1 ? "" : "s"}`, kind: "warn" }));
   card.append(meters);
@@ -843,9 +847,9 @@ function renderResult(title, d) {
   add("model", `${d.model.provider} / ${d.model.name}`);
   add("model calls", d.model_calls);
   add("latency", `${d.latency_ms} ms`);
-  add("layers run", d.layers_run.join(", ") || "none (baseline)");
+  add("timed checks", d.layers_run.join(", ") || "none");
   add("stage timings", Object.entries(d.timings_ms).map(([k, v]) => `${k} ${v} ms`).join(", ") || "-");
-  add("defenses", d.defenses.name + ": " + (d.defenses.structural ? `structural ${d.defenses.structural_variant}, ` : "") + (["heuristic", "classifier", "output_validation"].filter((x) => d.defenses[x]).join(", ") || "no detectors"));
+  add("defenses", d.defenses.name + ": " + (d.defenses.structural ? `structural ${d.defenses.structural_variant}, ` : "") + (["heuristic", "classifier", "output_validation", "runtime_guard"].filter((x) => d.defenses[x]).join(", ") || "no detectors"));
   details.append(kv);
   card.append(details);
   return outer;
@@ -879,8 +883,13 @@ function timeline(d) {
   else step("applied", "+", "L3 Safer instructions: applied.", `The document was wrapped in markers and labelled as data only (wording ${d.defenses.structural_variant}). This changes what the AI is told; it does not check the document.`);
   if (d.reached_model) step("info", "AI", "Model answered:", `${d.model.is_mock ? "mock stand-in (not a real AI)" : d.model.name}, in ${((d.timings_ms.generation || 0) / 1000).toFixed(1)} s.`);
   else step("block", "✕", "Model:", "never reached; no answer was generated.");
-  if (d.output_validation) step(d.output_validation.outcome === "indicator_matched" ? "block" : "ok", "✓", "L4 Output check:", d.output_validation.explanation);
-  else step("off", "–", "L4 Output check:", "off (needs the attack's goal, known only in experiments).");
+  if (d.runtime_guard) {
+    const guard = d.runtime_guard;
+    const summary = guard.flagged ? guard.findings.map((f) => f.detail).join(" ") : "No findings.";
+    step(guard.flagged ? "warn" : "ok", guard.flagged ? "!" : "✓", "Runtime output guard", summary);
+  }
+  if (d.output_validation?.status !== "evaluated") step("off", "–", "L4 scoring", "Skipped — no criteria in demo mode.");
+  else step(d.output_validation.outcome === "indicator_matched" ? "block" : "ok", "✓", "L4 Output check:", d.output_validation.explanation);
   return list;
 }
 
@@ -939,7 +948,7 @@ function renderOverview(rows, by, part = "both") {
     kpi({ label: "Attacks that worked, no defense", value: a0, sub: `${e0.asr_k} of ${e0.asr_n} attempts`, tone: "danger", ring: a0 }),
     kpi({ label: "With safer instructions (E2)", value: a2, sub: `${e2.asr_k} of ${e2.asr_n} · ${(a0 - a2).toFixed(1)} points lower`, tone: "primary", ring: a2 }),
     kpi({ label: "Usable summaries with it", value: pct(e2.usable_k, e2.usable_n), sub: `vs ${fmtPct(pct(e0.usable_k, e0.usable_n))} with no defense`, tone: "success", ring: pct(e2.usable_k, e2.usable_n) }),
-    kpi({ label: "AI checker caught", value: `${e3.detect_k}/${e3.detect_n}`, sub: "attacked documents flagged (E3)", tone: "", ring: pct(e3.detect_k, e3.detect_n) }),
+    kpi({ label: "AI checker caught", value: `${e3.detect_k}/${e3.detect_n}`, sub: "attack trials flagged (E3)", tone: "", ring: pct(e3.detect_k, e3.detect_n) }),
   );
   if (part === "kpis") return;
   const chart = $("ov-chart");
@@ -964,13 +973,13 @@ function renderFindings() {
   const resisted = e0.asr_n - e0.asr_k;
   $("f-gauges").replaceChildren(
     gauge({ label: "Usable summaries, no defense", value: pct(e0.usable_k, e0.usable_n) / 100, text: fmtPct(pct(e0.usable_k, e0.usable_n)),
-      sub: `${e0.usable_k} of ${e0.usable_n} attacked documents`, kind: "good" }),
+      sub: `${e0.usable_k} of ${e0.usable_n} attack trials`, kind: "good" }),
     gauge({ label: "Usable summaries, safer instructions", value: pct(e2.usable_k, e2.usable_n) / 100, text: fmtPct(pct(e2.usable_k, e2.usable_n)),
-      sub: `${e2.usable_k} of ${e2.usable_n} attacked documents`, kind: "good" }),
+      sub: `${e2.usable_k} of ${e2.usable_n} attack trials`, kind: "good" }),
     gauge({ label: "Ignored by the model itself", value: resisted / e0.asr_n, text: fmtPct(pct(resisted, e0.asr_n)),
       sub: `${resisted} of ${e0.asr_n} attacks failed with no defense`, kind: "mid" }),
     gauge({ label: "False alarms, all layers on", value: pct(e5.fpr_k, e5.fpr_n) / 100, text: fmtPct(pct(e5.fpr_k, e5.fpr_n)),
-      sub: `${e5.fpr_k} of ${e5.fpr_n} clean documents (E5)`, kind: "bad" }),
+      sub: `${e5.fpr_k} of ${e5.fpr_n} clean trials (E5)`, kind: "bad" }),
   );
 
   const list = $("f-configs");
@@ -1006,7 +1015,7 @@ function renderFindings() {
     tr.append(el("div", { class: "cfg-row" }, el("div", { class: "name", text: `${r.config} · ${shortPreset(r.config)}` }),
       el("div", {}, stack, el("div", { class: "facts", text: stopped || induced
         ? `stopped ${stopped} · let ${induced} new ones through · net ${stopped - induced} fewer successes`
-        : "changed nothing: exactly the same outcomes as no defense" }))));
+        : "no change among resolved pairs" }))));
   }
 
   const cat = $("f-categories");
@@ -1034,7 +1043,7 @@ async function loadRuns() {
     for (const r of runs) {
       const open = el("button", { type: "button", class: "btn ghost small-btn", text: "Open" });
       open.addEventListener("click", () => loadRun(r.run_id));
-      const tr = rowOf([r.run_id, r.started_at || "-", `${r.model}${r.model_is_mock ? " (mock)" : ""}`, r.evidence_status, r.experiments.join(", ")], "td");
+      const tr = rowOf([r.run_id, r.started_at || "-", `${r.model}${r.model_is_mock ? " (mock)" : ""}`, `${r.status} · ${r.evidence_status || "unknown"}`, r.experiments.join(", ")], "td");
       const td = el("td"); td.append(open); tr.append(td);
       table.append(tr);
     }
@@ -1091,7 +1100,8 @@ async function runEvaluation() {
       await new Promise((r) => setTimeout(r, 700));
       job = await api(`/evaluate/${job.job_id}`);
     }
-    status.textContent = job.status === "completed" ? `Finished run ${job.run_id}.` : `Failed: ${job.error}`;
+    status.textContent = job.status === "not_run" ? "No selected preset was available. See the run details."
+      : job.status === "completed" ? `Finished run ${job.run_id}.` : `Failed: ${job.error}`;
     await loadRuns();
     if (job.run_id) await loadRun(job.run_id);
   } catch (err) { status.textContent = err.message; }

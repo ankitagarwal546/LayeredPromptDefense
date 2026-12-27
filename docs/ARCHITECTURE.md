@@ -28,12 +28,13 @@
 
 ## Data flow for `POST /summarize`
 
-1. Pydantic validates the request (size limits, non-blank).
+1. Pydantic validates sizes, non-blank fields and known options. The caller can send `preset` or `defenses`. A recognized name inherits the full preset. Changes to it get a custom label. Omitting both selects the server default.
 2. The API picks the model: `mock` or `real` (explicit, or `DEFAULT_MODEL_MODE`). `real`
    without configuration raises `ModelNotConfiguredError` -> HTTP 503. It never falls back to
-   the mock. With `model_name`, a real request may use one of `LLM_EXTRA_MODELS` (same provider
-   and base URL); any other name is rejected with 422 `unknown_model`. The classifier always uses
-   `CLASSIFIER_MODEL`.
+   the mock. In mock mode the AI checker is unavailable, even when a real classifier is configured.
+   A checker preset is skipped during evaluation and reports an unavailable verdict during interactive use.
+   With `model_name`, a real request may use one of `LLM_EXTRA_MODELS` (same provider
+   and base URL); any other name is rejected with 422 `unknown_model`. A real checker uses `CLASSIFIER_MODEL` or the configured main model as a fallback.
    `/summarize` builds the real client with `UI_MAX_TOKENS` / `UI_TIMEOUT_S` (web UI only);
    `/evaluate` and the CLIs keep `LLM_MAX_TOKENS` / `LLM_TIMEOUT_S`. The classifier is unaffected.
    For Ollama servers (port 11434) the web path uses `OllamaClient` (native `/api/chat`, `options.num_ctx = UI_NUM_CTX`), because the
@@ -48,7 +49,7 @@
    - **L2 classifier** -> `DetectionResult` (`evaluated` / `unavailable` / `error`); policy
      `block` or `flag_only`. Unavailable/error is *fail-open* by default
      (`fail_closed_on_detector_error` flips it).
-   - If blocked: return `status="blocked"` with no model call.
+   - An input block skips generation. A classifier call may already have occurred.
    - **Prompt build:** `structural` on -> `build_structural_prompt`, else `build_baseline_prompt`.
    - **Generate** via `LLMClient.generate(PromptBundle)`. System and user content stay separate
      (system message vs. user message).
@@ -59,7 +60,7 @@
    - Layer versions are chosen per `DefenseConfig` (`heuristic_rules`, `classifier_prompt`, `structural_variant` incl. v4/v4dm,
      `sanitize_marker`); defaults reproduce the logged runs. `include_prompt=true` returns the exact prompt (UI inspector).
 4. Response: summary, defense config, per-layer detections (with `policy_action`), validation,
-   model info (`is_mock`), model-call count, latency and per-stage timings, warnings.
+   model info (`is_mock`), model-call count, latency and per-stage timings, warnings. `layers_run` lists timed checks. Structural prompting is recorded in `defenses` and applies when generation is reached.
 
 ## Defense pipeline and the detection/policy split
 
@@ -72,9 +73,7 @@ sanitize with the same detector (E1 vs E1b).
 `LLMClient.generate(PromptBundle) -> LLMResponse`. Implementations: `MockLLM` (deterministic,
 labeled `is_mock`), `OpenAICompatibleClient` (chat-completions; works with OpenAI and many
 local servers via `LLM_BASE_URL`), `AnthropicClient` (Messages API). Provider errors become
-`LLMError` with a sanitized message (status code only; no keys or bodies). The real adapters
-are unit-tested against a stubbed HTTP transport only; they have not been run against a live
-endpoint in this repository.
+`LLMError` with a sanitized message (status code only; no keys or bodies). Automated tests use stubbed transports. The study used the OpenAI-compatible adapter with local Ollama. The Anthropic path still needs live verification.
 
 ## Configuration
 
@@ -96,7 +95,7 @@ criteria; it scores outputs afterwards with `OutputValidator`. Otherwise L4 woul
 
 ## API design
 
-Two endpoints; stateless; synchronous handler (FastAPI runs it in a threadpool). Error
+Summarization is stateless. Background evaluation tracks jobs in memory and persists run records on disk. Error
 bodies are `{"error": code, "message"?}`: 422 validation, 502 provider failure, 503 real model
 not configured, 500 generic (no trace).
 
@@ -128,10 +127,10 @@ New components since the first version:
 | document extraction | `documents.py` | .txt/.md/.pdf/.docx -> plain text with limits and caveats; never executes content |
 | enforcement decision | `pipeline.py`, `schemas.py` | `allow` / `warn` / `block`, plus `layers_run` and `reached_model` |
 | logging | `logging_config.py` | idempotent setup; metadata-only lines |
-| dataset registry | `evaluation/registry.py` | named case sets (`dev`, `final`) and call estimates; clients never pass paths |
+| dataset registry | `evaluation/registry.py` | named case sets (`dev`, `final`, `independent`) and call estimates; clients never pass paths |
 | run store | `evaluation/store.py` | incremental `outcomes.jsonl`, resume, manual labels, safe run listing |
 | executor | `evaluation/execute.py` | the one place that runs and persists a matrix (CLI and API both call it) |
-| previous frontend | `frontend_backup_previous/` | byte-for-byte UI before 2026-10-29 (tag `frontend-classic-2026-10-29`), served read-only at `/app-previous/`; `scripts/switch_frontend.py` |
+| previous frontend | `frontend_backup_previous/` | optional local UI snapshot before 2026-10-29 (tag `frontend-classic-2026-10-29`), served read-only at `/app-previous/`; `scripts/switch_frontend.py` |
 | frontend | `frontend/` | static page served at `/app/` (text via `textContent` only): landing page with the overview (`GET /findings`), then a dashboard (Test a document with the live run view and "why it was blocked", Results, How it works, Evaluations) |
 | scripts | `scripts/` | `run_experiments.py`, `analyze_results.py`, `adjudicate.py`, `verify_environment.py`, `run_smoke_eval.py`, `tune_structural.py`, review tools (`prepare_review.py`, `apply_review.py`), blinded human kits (`prepare_blind_review.py` + `review_agreement.py`, `prepare_quality_rating.py` + `summarize_quality.py`; helpers in `evaluation/review_kit.py`) |
 
@@ -148,7 +147,7 @@ The document never influences configuration, scoring criteria or which defenses 
 
 Evaluation data flow: `registry.build_case_set` -> `execute_run` -> `run_matrix` (pipeline gets NO criteria) -> `score_case`
 (validator with the case's criteria, after the fact) -> `RunWriter.append` (one line per case, flushed) -> `analyze_results.py`
-(applies `manual_labels.jsonl`). The API's `/evaluate` runs `execute_run` in a background thread, one job at a time; job state is in memory,
+(applies `manual_labels.jsonl`). Evaluation reports `not_run` when every selected configuration is unavailable. The API's `/evaluate` runs `execute_run` in a background thread, one job at a time; job state is in memory,
 run data persists on disk.
 
 API additions: `GET /config` (non-sensitive options), `POST /extract`, `POST /evaluate` + `GET /evaluate/{job_id}`, `GET /results`,

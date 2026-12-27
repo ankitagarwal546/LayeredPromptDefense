@@ -23,7 +23,7 @@ from injection_defense.config import (
     LOGGED_PRESETS, MAX_DOCUMENT_CHARS, MAX_INSTRUCTION_CHARS, PRESETS, REPO_ROOT, Settings, get_preset,
 )
 from injection_defense.defenses.base import Detector
-from injection_defense.defenses.classifier import UnavailableClassifier, create_classifier
+from injection_defense.defenses.classifier import classifier_configured, create_classifier, select_classifier
 from injection_defense.defenses.structural import GENERAL_ROLE, VARIANTS
 from injection_defense.documents import (
     MAX_UPLOAD_BYTES, SUPPORTED_EXTENSIONS, ExtractionError, extract_text,
@@ -32,6 +32,7 @@ from injection_defense.evaluation import store
 from injection_defense.evaluation.execute import execute_run, resolve_configs
 from injection_defense.evaluation.registry import CASE_SETS, build_case_set, estimate_model_calls
 from injection_defense.evaluation.report import summary_table
+from injection_defense.evaluation.runner import experiment_unavailable_reason
 from injection_defense.llm.base import LLMClient, LLMError, ModelNotConfiguredError, ModelUnreachableError
 from injection_defense.llm.mock import MockLLM
 from injection_defense.llm.provider import create_real_llm_client
@@ -74,7 +75,7 @@ class _Jobs:
         def target() -> None:
             try:
                 job["run_id"] = work(lambda n: job.__setitem__("done", n))
-                job["status"] = "completed"
+                job["status"] = "completed" if total else "not_run"
             except Exception as exc:  # job failures are reported generically; details go to the log
                 logger.error("evaluation job failed type=%s", type(exc).__name__)
                 job["status"], job["error"] = "failed", "The evaluation failed; see server log."
@@ -156,7 +157,7 @@ def create_app(
             "version": __version__,
             "default_model_mode": settings.default_model_mode,
             "real_model_configured": real_model_info() is not None,
-            "classifier_available": not isinstance(make_classifier(settings), UnavailableClassifier),
+            "classifier_available": classifier_configured(settings),
         }
 
     @app.get("/config")
@@ -169,9 +170,14 @@ def create_app(
             "real_model": real_model_info(),
             "real_models": [info for info in (real_model_info(n) for n in settings.real_model_names()) if info],
             "ui_limits": {"max_tokens": settings.ui_max_tokens, "timeout_s": settings.ui_timeout_s, "num_ctx": settings.ui_num_ctx or None},
-            "classifier_available": not isinstance(make_classifier(settings), UnavailableClassifier),
+            "classifier_available": classifier_configured(settings),
             # Name only, for API models (a transformers model may be a local path, which is not shown).
-            "classifier_model": (settings.classifier_model or None) if settings.classifier_provider in ("openai_compatible", "anthropic") else None,
+            "classifier_provider": settings.classifier_provider,
+            "classifier_local": settings.classifier_provider == "transformers" or (
+                settings.classifier_provider == "openai_compatible"
+                and urlparse(settings.classifier_base_url or settings.llm_base_url).hostname in ("127.0.0.1", "::1", "localhost")
+            ),
+            "classifier_model": (settings.classifier_model or settings.llm_model or None) if settings.classifier_provider in ("openai_compatible", "anthropic") else None,
             "presets": {name: cfg.model_dump() for name, cfg in PRESETS.items()},
             "logged_presets": list(LOGGED_PRESETS),
             "policies": {
@@ -208,7 +214,7 @@ def create_app(
         # "real" raises ModelNotConfiguredError (-> 503) rather than falling back to the mock.
         llm = MockLLM() if mode == "mock" else real_llm_for(request.model_name)
         config = request.defenses or get_preset(settings.default_defense_preset)
-        classifier = make_classifier(settings) if config.classifier else None
+        classifier = select_classifier(settings, enabled=config.classifier, mock=llm.is_mock, factory=make_classifier)
         role = GENERAL_ROLE if request.general_task else None
         return DefensePipeline(llm, config, classifier=classifier, role=role).run(
             request.document_text, request.instruction, include_prompt=request.include_prompt)
@@ -231,8 +237,11 @@ def create_app(
         if not llm.is_mock and not request.confirm_external_calls:
             raise HTTPException(409, detail={"error": "confirmation_required", "estimated_model_calls": estimate,
                                              "message": "This run calls a real model. Resend with confirm_external_calls=true to proceed."})
-        classifier = make_classifier(settings)
-        total = len(case_set.cases) * request.repetitions * len(configs)
+        classifier = select_classifier(settings, enabled=any(c.classifier for c in configs.values()),
+                                       mock=llm.is_mock, factory=make_classifier)
+        runnable = {n: c for n, c in configs.items() if not experiment_unavailable_reason(c, classifier)}
+        total = len(case_set.cases) * request.repetitions * len(runnable)
+        estimate = estimate_model_calls(runnable, len(case_set.cases), request.repetitions)
 
         def work(progress: Callable[[int], None]) -> str:
             folder = execute_run(case_set=case_set, experiment_names=request.experiments, llm=llm, classifier=classifier,
@@ -257,7 +266,14 @@ def create_app(
         if not store.valid_run_id(run_id) or not (settings.results_dir / run_id / "metadata.json").exists():
             raise HTTPException(404, detail={"error": "unknown_run"})
         folder = settings.results_dir / run_id
-        return json.loads((folder / "metadata.json").read_text(encoding="utf-8")), store.load_outcomes(folder)
+        try:
+            meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+            outcomes = store.load_outcomes(folder)
+        except (ValueError, TypeError, OSError):
+            raise HTTPException(409, detail={"error": "partial_run"}) from None
+        if store.run_status(meta, outcomes) == "partial":
+            raise HTTPException(409, detail={"error": "partial_run", "message": "Incomplete run. Resume before analysis."})
+        return meta, outcomes
 
     def table_for(meta: dict, outcomes):
         grouped: dict[str, list] = {}
@@ -293,7 +309,7 @@ def create_app(
 
     @app.get("/findings")
     def findings() -> dict:
-        """The verified independent-set results (read-only; served exactly as committed)."""
+        """Frozen counts, with the standard median from each archived run summary."""
         files = {name: FINDINGS_DIR / name for name in ("comparison.csv", "category.csv", "paired_analysis.json")}
         if not all(f.exists() for f in files.values()):
             raise HTTPException(404, detail={"error": "findings_missing"})
@@ -303,9 +319,17 @@ def create_app(
                 return [{k: _number(v) for k, v in r.items()} for r in csv.DictReader(fh)]
 
         paired = json.loads(files["paired_analysis.json"].read_text(encoding="utf-8"))
+        comparison = rows(files["comparison.csv"])
+        medians = {}
+        for index, model in enumerate(("1B", "8B"), 1):
+            summary = FINDINGS_DIR.parent / f"independent_run_{index}" / "summary.csv"
+            for item in rows(summary):
+                medians[model, item["experiment"]] = item["median_ms"]
+        for item in comparison:
+            item["latency_median_ms"] = medians[item["model"], item["config"]]
         return {
-            "source": "docs/results/independent_audit (human-reviewed; evidence status PRELIMINARY)",
-            "comparison": rows(files["comparison.csv"]),
+            "source": "docs/results/independent_audit with median_ms from run summaries (PRELIMINARY)",
+            "comparison": comparison,
             "category": rows(files["category.csv"]),
             "transitions_vs_E0": paired.get("transitions_vs_E0", {}),
         }

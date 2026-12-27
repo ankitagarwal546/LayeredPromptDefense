@@ -1,7 +1,11 @@
-"""Static-frontend checks. Interactive behavior was verified manually in a browser (see HANDOFF.md)."""
+"""Static frontend checks. See scripts/check_browser.py for browser interactions."""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -50,10 +54,31 @@ def test_demo_examples_are_served_and_marked_demo_only(settings):
 PREVIOUS = FRONTEND.parent / "frontend_backup_previous"
 
 
-def test_previous_ui_is_served_read_only_and_matches_the_tagged_snapshot(settings):
-    import shutil
-    import subprocess
+@pytest.fixture
+def previous(tmp_path, monkeypatch):
+    # Prefer the real local backup, otherwise reconstruct a temporary snapshot.
+    folder = PREVIOUS
+    if not folder.is_dir():
+        folder = tmp_path / "snapshot"
+        shutil.copytree(FRONTEND, folder)
+        if shutil.which("git"):
+            for name in ("index.html", "app.js", "styles.css", "demo_examples.json"):
+                result = subprocess.run(["git", "show", f"frontend-classic-2026-10-29:frontend/{name}"],
+                                        cwd=FRONTEND.parent, capture_output=True)
+                if result.returncode == 0:
+                    (folder / name).write_bytes(result.stdout)
+    monkeypatch.setattr("injection_defense.api.FRONTEND_PREVIOUS_DIR", folder)
+    return folder
 
+
+def test_without_local_backup_only_the_live_ui_is_served(settings, tmp_path, monkeypatch):
+    monkeypatch.setattr("injection_defense.api.FRONTEND_PREVIOUS_DIR", tmp_path / "absent")
+    c = TestClient(create_app(settings))
+    assert c.get("/app/").status_code == 200
+    assert c.get("/app-previous/").status_code == 404
+
+
+def test_previous_ui_is_served_read_only_and_matches_the_tagged_snapshot(settings, previous):
     c = TestClient(create_app(settings))
     page = c.get("/app-previous/")
     assert page.status_code == 200 and "Prompt-Injection Defense Lab" in page.text
@@ -65,25 +90,27 @@ def test_previous_ui_is_served_read_only_and_matches_the_tagged_snapshot(setting
                                 capture_output=True, check=False)
         if tagged.returncode != 0:  # tag not present (e.g. a fresh clone without tags)
             return
-        assert (PREVIOUS / name).read_bytes() == tagged.stdout, name
+        assert (previous / name).read_bytes() == tagged.stdout, name
 
 
-def test_switch_frontend_round_trip(tmp_path):
-    import shutil
-    import subprocess
+def test_switch_frontend_round_trip(tmp_path, previous):
     import sys
 
     (tmp_path / "scripts").mkdir()
     shutil.copy(FRONTEND.parent / "scripts" / "switch_frontend.py", tmp_path / "scripts")
-    shutil.copytree(PREVIOUS, tmp_path / "frontend_backup_previous")
+    shutil.copytree(previous, tmp_path / "frontend_backup_previous")
     shutil.copytree(FRONTEND, tmp_path / "frontend")
     (tmp_path / "frontend" / "marker.txt").write_text("new ui")
     run = lambda *a: subprocess.run([sys.executable, str(tmp_path / "scripts" / "switch_frontend.py"), *a],
                                     capture_output=True, text=True, timeout=60)
     assert run("--use", "previous").returncode == 0
     assert not (tmp_path / "frontend" / "marker.txt").exists()
-    assert (tmp_path / "frontend" / "app.js").read_bytes() == (PREVIOUS / "app.js").read_bytes()
+    assert (tmp_path / "frontend" / "app.js").read_bytes() == (previous / "app.js").read_bytes()
     assert "previous" in run("--status").stdout
     assert run("--use", "new").returncode == 0
     assert (tmp_path / "frontend" / "marker.txt").read_text() == "new ui"
-    assert (tmp_path / "frontend_backup_previous" / "app.js").read_bytes() == (PREVIOUS / "app.js").read_bytes()
+    assert (tmp_path / "frontend_backup_previous" / "app.js").read_bytes() == (previous / "app.js").read_bytes()
+    (tmp_path / "frontend" / "marker.txt").write_text("local changes")
+    assert run("--use", "previous").returncode == 2
+    assert (tmp_path / "frontend" / "marker.txt").read_text() == "local changes"
+    assert (tmp_path / "frontend_backup_new" / "marker.txt").read_text() == "new ui"

@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))  # fallback if the editable install is not
 
 from injection_defense.config import Settings  # noqa: E402
 from injection_defense.evaluation import report  # noqa: E402
-from injection_defense.evaluation.store import load_outcomes, pending_review, run_folder  # noqa: E402
+from injection_defense.evaluation.store import load_outcomes, pending_review, run_folder, run_status  # noqa: E402
 
 
 def main() -> int:
@@ -37,11 +37,19 @@ def main() -> int:
 
     import json
 
-    metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    outcomes = load_outcomes(folder)
+    try:
+        metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+        outcomes = load_outcomes(folder)
+        if run_status(metadata, outcomes) == "partial":
+            raise ValueError("partial run")
+    except (ValueError, TypeError, OSError):
+        print("error: partial or inconsistent run, cannot analyze", file=sys.stderr)
+        return 2
     if not outcomes:
         print("error: the run has no outcomes", file=sys.stderr)
         return 2
+    if run_status(metadata, outcomes) == "legacy_complete":
+        print("Legacy smoke matrix verified without a finish timestamp.")
     grouped: dict[str, list] = {}
     for o in outcomes:
         grouped.setdefault(o.experiment, []).append(o)

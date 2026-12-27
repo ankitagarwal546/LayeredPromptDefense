@@ -219,3 +219,10 @@ def test_classifier_prompt_v2_requires_an_ai_target():
     missing_target = PromptClassifier(ScriptedLLM('{"suspicious": true, "confidence": 0.9}'), "v2").detect("x")
     assert missing_target.status == "error"  # the v2 schema must be followed; failures are never "clean"
     assert PromptClassifier(ScriptedLLM(), "v1").with_prompt("v2").prompt_version == "v2"
+
+
+def test_mock_pipeline_never_calls_an_injected_model_checker():
+    checker = ScriptedLLM()
+    response, _ = run(get_preset("E3"), BENIGN, llm=MockLLM(), classifier=PromptClassifier(checker))
+    assert checker.prompts == []
+    assert response.detections[0].status == "unavailable" and response.enforcement_decision == "warn"

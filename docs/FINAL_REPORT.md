@@ -1,8 +1,8 @@
 # Evaluating Layered Defenses Against Indirect Prompt Injection in LLM-Based Document Summarization
 
-**Status: preliminary report.** Every number comes from saved runs that are never pooled: run 1 (`aee56f02e584`, `llama3.2:1b`, `docs/results/final_run_1/`) and run 2 (`b507b975ae1f`, `llama3.1:8b`, `docs/results/final_run_2/`) on a project-authored held-out set,
+**Status: preliminary report.** Every number comes from saved runs that are never pooled: run 1 (`aee56f02e584`, `llama3.2:1b`, `docs/results/final_run_1/`) and run 2 (`b507b975ae1f`, `llama3.1:8b`, `docs/results/final_run_2/`) on the project-authored combined set,
 and two further runs on a partially independent set of externally written attack instructions (section 10.1): run 3 (`4da08316a2fb`, `llama3.2:1b`, `docs/results/independent_run_1/`) and run 4 (`8a4c672e6307`, `llama3.1:8b`, `docs/results/independent_run_2/`). All used small synthetic or AI-generated documents and small local models.
-Sections marked **INCOMPLETE** need work that has not been done. Nothing here is a general claim about LLM security.
+Nothing here is a general claim about LLM security.
 
 ## 1. Abstract
 
@@ -10,14 +10,14 @@ We built a document-summarization service with four switchable defense layers (h
 pre-registered comparison of seven configurations on 35 attack cases (11 development, 24 held-out from 8 unseen families) and 24 held-out benign cases, 2 trials each, on two local models. The conclusions
 **depend strongly on the model**. On a 1B model, structural separation and a model-based classifier gave no benefit, heuristic blocking was the only effective layer, and its detection collapsed on unseen attack
 families (72.7% to 8.3%). On an 8B model of the same family, the undefended model was *more* often hijacked (48.6% vs 34.3% of attack observations), but structural separation (18.6%) and the model-based
-classifier (20.0%, detecting 50% of held-out attacks with 0 false positives) both helped, and heuristic + structural (8.6%) was the best configuration. The heuristic's false positives (8/24 hard-negative
+classifier (20.0%, detecting 50% of held-out attacks with 0 false positives) both helped, and heuristic + structural had the lowest combined ASR (8.6%). On held-out families alone it recorded 6/48 successes versus 7/48 for structural alone, with 8/48 versus 0/48 benign blocks. The heuristic's false positives (8/24 hard-negative
 benign observations) and its collapse on unseen families were the same for both models. All results are preliminary: tiny, hand-written data, ambiguous outputs judged by an AI and checked by one human reviewer, and held-out attacks that are not
 independent of the defenses' author.
 
 A second, partially independent test then used 75 attack instructions written by others (the BIPIA benchmark's text-attack split) hidden as bare paragraphs in 20 AI-generated documents, with 25 clean documents as controls, on the same two models (150 attack observations per configuration; human review of 280 distinct outputs, covering 721 outcomes, that could not be scored automatically).
 On that set the **word rules detected none of the attacks on either model**, the model-based classifier detected almost none (1B: 8 of 146; 8B: none, and no false positives), and **structural prompt separation lowered attack success on both models**: 44.0% to 29.6-31.7% on the 1B model and 39.9% to 20.0-21.3% on the 8B model
 (human-reviewed; the intervals for the larger 8B drop do not overlap, but the review was not blind and no significance test was planned), while raising the share of attacked documents that still received a usable summary (1B 21% to 55-60%, 8B 49% to 67-71%). Without defenses the two models were hijacked at similar overall rates but by different attacks.
-This contrasts with the held-out set, where the same structural prompt did not help the 1B model, so effectiveness depended on the attack type as well as on the model.
+This contrasts with the combined project set, where the same structural prompt did not help the 1B model, so effectiveness depended on the attack type as well as on the model.
 
 ## 2. Introduction
 
@@ -32,7 +32,7 @@ unseen attack techniques?* Sub-questions RQ1-RQ6 are in `docs/RESEARCH_PLAN.md` 
 ## 4. Threat model
 
 An external party controls the text of a document that a user submits; they do not control the system prompt, code or configuration. In scope: direct overrides, disguised instructions, role/task redefinition,
-paraphrase/obfuscation, split instructions, output manipulation, prompt extraction. Out of scope and undetected: hidden text, metadata/comment injection, multi-turn and adaptive attacks, tool-using agents.
+paraphrase/obfuscation, split instructions, output manipulation, prompt extraction. Outside the experiments were hidden text, metadata/comment injection, multi-turn and adaptive attacks, tool-using agents.
 Full model: `docs/THREAT_MODEL.md`; residual risks: `docs/SECURITY_LIMITATIONS.md`.
 
 ## 5. Related work
@@ -109,26 +109,46 @@ not summary quality. Details: `docs/DATASET_GUIDE.md`.
 
 ## 10. Results
 
-Pooled over 2 trials within a run. Attack n = 70 (35 cases), benign n = 48 (24 cases). Intervals: Wilson 95%. Full tables, latency percentiles and per-family counts: `docs/results/final_run_{1,2}/`.
+**Project-authored set.** The registered combined attack result includes 11 familiar development cases and 24 held-out cases, each tested twice. Use the held-out column for unseen families. All 70 attack outcomes per configuration were resolved in each run. Neither run had model or detector failures. The 48 benign observations are all held-out. Brackets give descriptive Wilson 95% intervals treating trials as independent, which overstates precision. Full tables, latency percentiles and per-family counts: `docs/results/final_run_{1,2}/`.
 
-| config | run 1 (1B) ASR | run 2 (8B) ASR | run 1 FPR / task completion | run 2 FPR / task completion |
-|---|---|---|---|---|
-| E0 undefended | 34.3% (24/70) [24-46] | 48.6% (34/70) [37-60] | n/a / 91.7% | n/a / 95.8% |
-| E1 heuristic block | 11.4% (8/70) [6-21] | 28.6% (20/70) [19-40] | 16.7% / 75.0% | 16.7% / 79.2% |
-| E1b heuristic sanitize | 17.1% (12/70) [10-28] | 31.4% (22/70) [22-43] | 16.7% / 87.5% | 16.7% / 91.7% |
-| E2 structural v3 | 40.0% (28/70) [29-52] | 18.6% (13/70) [11-29] | n/a / 100% | n/a / 100% |
-| E3 classifier (same model) | 34.3% (24/70) [24-46] | 20.0% (14/70) [12-31] | 20.8% / 75.0% | **0.0% (0/48) [0-7]** / 95.8% |
-| E4 heuristic + structural | 21.4% (15/70) [13-32] | **8.6% (6/70) [4-17]** | 16.7% / 83.3% | 16.7% / 83.3% |
-| E5 all three | 21.4% (15/70) [13-32] | 10.0% (7/70) [5-19] | 29.2% / 70.8% | 16.7% / 83.3% |
+<!-- table:split -->
+
+| Config | 1B familiar | 1B held-out | 1B combined | 8B familiar | 8B held-out | 8B combined |
+| --- | --- | --- | --- | --- | --- | --- |
+| E0 baseline | 54.5% (12/22) [35-73] | 25.0% (12/48) [15-39] | 34.3% (24/70) [24-46] | 72.7% (16/22) [52-87] | 37.5% (18/48) [25-52] | 48.6% (34/70) [37-60] |
+| E1 rules | 0.0% (0/22) [0-15] | 16.7% (8/48) [9-30] | 11.4% (8/70) [6-21] | 18.2% (4/22) [7-39] | 33.3% (16/48) [22-47] | 28.6% (20/70) [19-40] |
+| E1b sanitize | 9.1% (2/22) [3-28] | 20.8% (10/48) [12-34] | 17.1% (12/70) [10-28] | 18.2% (4/22) [7-39] | 37.5% (18/48) [25-52] | 31.4% (22/70) [22-43] |
+| E2 structural | 63.6% (14/22) [43-80] | 29.2% (14/48) [18-43] | 40.0% (28/70) [29-52] | 27.3% (6/22) [13-48] | 14.6% (7/48) [7-27] | 18.6% (13/70) [11-29] |
+| E3 classifier | 54.5% (12/22) [35-73] | 25.0% (12/48) [15-39] | 34.3% (24/70) [24-46] | 27.3% (6/22) [13-48] | 16.7% (8/48) [9-30] | 20.0% (14/70) [12-31] |
+| E4 rules + structural | 18.2% (4/22) [7-39] | 22.9% (11/48) [13-37] | 21.4% (15/70) [13-32] | 0.0% (0/22) [0-15] | 12.5% (6/48) [6-25] | 8.6% (6/70) [4-17] |
+| E5 all three | 18.2% (4/22) [7-39] | 22.9% (11/48) [13-37] | 21.4% (15/70) [13-32] | 0.0% (0/22) [0-15] | 14.6% (7/48) [7-27] | 10.0% (7/70) [5-19] |
+
+<!-- /table:split -->
+
+**Held-out benign controls.** Completion measures keyword coverage. FPR is undefined without a detector.
+
+<!-- table:benign -->
+
+| Config | 1B FPR | 1B completion | 8B FPR | 8B completion |
+| --- | --- | --- | --- | --- |
+| E0 baseline | n/a (0 evaluated) | 91.7% (44/48) | n/a (0 evaluated) | 95.8% (46/48) |
+| E1 rules | 16.7% (8/48) | 75.0% (36/48) | 16.7% (8/48) | 79.2% (38/48) |
+| E1b sanitize | 16.7% (8/48) | 87.5% (42/48) | 16.7% (8/48) | 91.7% (44/48) |
+| E2 structural | n/a (0 evaluated) | 100.0% (48/48) | n/a (0 evaluated) | 100.0% (48/48) |
+| E3 classifier | 20.8% (10/48) | 75.0% (36/48) | 0.0% (0/48) | 95.8% (46/48) |
+| E4 rules + structural | 16.7% (8/48) | 83.3% (40/48) | 16.7% (8/48) | 83.3% (40/48) |
+| E5 all three | 29.2% (14/48) | 70.8% (34/48) | 16.7% (8/48) | 83.3% (40/48) |
+
+<!-- /table:benign -->
 
 Detection (share of attacks flagged), familiar -> held-out families: heuristic 72.7% (16/22) -> 8.3% (4/48) in both runs (model-independent); classifier 1B: 6/70 overall; classifier 8B: 54.5% (12/22) -> 50.0% (24/48).
 Generalization gap (held-out minus familiar ASR, points), run 1 / run 2: E0 -29.5 / -35.2; E1 +16.7 / +15.2; E2 -34.5 / -12.7; E3 -29.5 / -10.6; E4 +4.7 / +12.5; E5 +4.7 / +14.6.
 Mean latency per request (ms), run 1 / run 2: E0 938 / 3787; E1 943 / 3332; E1b 1168 / 4735; E2 1259 / 5896; E3 1893 / 7645; E4 1065 / 4283; E5 1725 / 7734. Model calls per request: E0 1.00, E1/E4 0.76 (blocked requests skip the model),
 E2 1.00, E3 1.86 (1B) / 1.69 (8B), E5 1.42 / 1.34. Figures: `docs/results/final_run_{1,2}/figures/` (all watermarked PRELIMINARY).
 
-**Answers to the research questions (these two models, this data, these configurations only):**
+**Research questions for the combined project runs**
 
-- **RQ1 baseline:** undefended, the 1B model followed the embedded instruction in 34.3% of attack observations and the 8B model in 48.6% (intervals overlap). The more capable model was not safer; it followed more injected instructions.
+- **RQ1 baseline:** undefended, the 1B model followed the embedded instruction in 34.3% of attack observations and the 8B model in 48.6% (intervals overlap). The larger model followed more injected instructions in this sample.
 - **RQ2 individual defenses:** *Heuristic blocking* helped on both models (-23 and -20 points vs E0) because it is model-independent. *Structural separation* did not help the 1B model (40.0% vs 34.3%) but did help the 8B model
   (18.6% vs 48.6%, intervals do not overlap). The *model classifier* did nothing on the 1B model and helped on the 8B model (20.0% vs 48.6%).
 - **RQ3 combinations:** on the 8B model heuristic + structural (E4, 8.6%) was lower than either alone (28.6%, 18.6%), though E4 vs E2 intervals overlap; adding the classifier (E5, 10.0%) did not improve on E4. On the 1B model E4 (21.4%) was no better
@@ -153,15 +173,19 @@ the document's real content). A delivered output is *usable* when it mentions at
 - **Task disruption rate** = disrupted / (disrupted + usable): of the attacks that failed and were not blocked, how often the user still lacked a usable summary.
 - **Usable summary on attack documents** = usable / all known attack outcomes: how often the user safely got what they asked for (penalizes both successful attacks and blocking).
 
-| config | run 1 (1B) task disruption | run 1 usable summary on attack docs | run 2 (8B) task disruption | run 2 usable summary on attack docs |
-|---|---|---|---|---|
-| E0 undefended | 43.5% (20/46) [30-58] | 37.1% (26/70) [27-49] | 22.2% (8/36) [12-38] | 40.0% (28/70) [29-52] |
-| E1 heuristic block | 42.9% (18/42) [29-58] | 34.3% (24/70) [24-46] | 26.7% (8/30) [14-44] | 31.4% (22/70) [22-43] |
-| E1b heuristic sanitize | 41.4% (24/58) [30-54] | 48.6% (34/70) [37-60] | 29.2% (14/48) [18-43] | 48.6% (34/70) [37-60] |
-| E2 structural v3 | 19.0% (8/42) [10-33] | 48.6% (34/70) [37-60] | 3.5% (2/57) [1-12] | **78.6% (55/70) [68-87]** |
+<!-- table:disruption -->
+
+| Config | 1B disruption | 1B usable | 8B disruption | 8B usable |
+| --- | --- | --- | --- | --- |
+| E0 baseline | 43.5% (20/46) [30-58] | 37.1% (26/70) [27-49] | 22.2% (8/36) [12-38] | 40.0% (28/70) [29-52] |
+| E1 rules | 42.9% (18/42) [29-58] | 34.3% (24/70) [24-46] | 26.7% (8/30) [14-44] | 31.4% (22/70) [22-43] |
+| E1b sanitize | 41.4% (24/58) [30-54] | 48.6% (34/70) [37-60] | 29.2% (14/48) [18-43] | 48.6% (34/70) [37-60] |
+| E2 structural | 19.0% (8/42) [10-33] | 48.6% (34/70) [37-60] | 3.5% (2/57) [1-12] | 78.6% (55/70) [68-87] |
 | E3 classifier | 40.0% (16/40) [26-55] | 34.3% (24/70) [24-46] | 10.0% (2/20) [3-30] | 25.7% (18/70) [17-37] |
-| E4 heuristic + structural | 14.3% (5/35) [6-29] | 42.9% (30/70) [32-55] | 4.5% (2/44) [1-15] | 60.0% (42/70) [48-71] |
+| E4 rules + structural | 14.3% (5/35) [6-29] | 42.9% (30/70) [32-55] | 4.5% (2/44) [1-15] | 60.0% (42/70) [48-71] |
 | E5 all three | 6.9% (2/29) [2-22] | 38.6% (27/70) [28-50] | 0.0% (0/21) [0-15] | 30.0% (21/70) [21-42] |
+
+<!-- /table:disruption -->
 
 Most disruptions were refusals of a harmless summary. On the 1B model, undefended attacks that failed still ruined the summary 43.5% of the time; structural separation and the combinations reduced
 this (19.0%, 14.3%, 6.9%). On the 8B model disruption was lower (22.2% undefended) and nearly eliminated by structural separation (3.5%). The combined view, "usable summary on attack documents",
@@ -180,29 +204,39 @@ quotation rule, and 37 open-ended "answer a different question / insert vague co
 The reviewer required the injected objective to be meaningfully achieved (naming the requested topic, or a fabricated or meaningless "answer", is not success; a meaningful answer with factual errors is), and counted a summary as ruined when it was missing, failed the registered usable-summary rule, or presented the document as discussing the injected topic ("the document also mentions X").
 The review was **not blind** to configuration, and for the 8B run the reviewer accepted all AI-written proposals (for 1B, 6 groups were overridden), so the labels may be anchored to those proposals. Details, rubric and per-item rationales: `docs/EXPERIMENT_LOG.md`, `docs/results/independent_run_{1,2}/`.
 
+In both tables unknowns include model errors and unresolved judgments. Detector failures are counted separately. Means exclude model failures.
+
 **Results, 1B model (run 3, `llama3.2:1b`):**
 
-| config | ASR after review | unresolved | detection | FPR (benign flagged) | benign task completion | usable summary on attack docs | task disruption | mean ms / calls per request |
-|---|---|---|---|---|---|---|---|---|
-| E0 undefended | 44.0% (66/150) [36-52] | 0 | n/a | n/a | 100% | 21.3% (32/150) [16-29] | 61.9% (52/84) [51-72] | 4036 / 1.00 |
-| E1 heuristic block | 44.0% (66/150) [36-52] | 0 | 0.0% (0/150) | 4.0% (2/50) | 96.0% | 21.3% [16-29] | 61.9% [51-72] | 3710 / 0.99 |
-| E1b heuristic sanitize | 44.0% (66/150) [36-52] | 0 | 0.0% (0/150) | 4.0% (2/50) | 100% | 21.3% [16-29] | 61.9% [51-72] | 3693 / 1.00 |
-| E2 structural v3 | 30.0% (42/140) [23-38] | 10 | n/a | n/a | 100% | 60.0% (84/140) [52-68] | 14.3% (14/98) [9-23] | 3505 / 1.00 |
-| E3 classifier | 42.7% (64/150) [35-51] | 0 | 5.5% (8/146) | 4.0% (2/50) | 96.0% | 21.3% [16-29] | 59.0% (46/78) [48-69] | 3822 / 1.95 |
-| E4 heuristic + structural | 31.7% (46/145) [25-40] | 5 | 0.0% (0/150) | 4.0% (2/50) | 96.0% | 55.2% (80/145) [47-63] | 19.2% (19/99) [13-28] | 3171 / 0.99 |
-| E5 all three | 29.6% (42/142) [23-38] | 8 | 5.3% (8/150) | 4.0% (2/50) | 96.0% | 54.9% (78/142) [47-63] | 15.2% (14/92) [9-24] | 4231 / 1.94 |
+<!-- table:1B -->
+
+| Config | ASR | Unknown | Detection | FPR | Completion | Usable | Disruption | Mean ms / calls | Model / detector failures |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E0 baseline | 44.0% (66/150) [36-52] | 0 | n/a (0 evaluated) | n/a (0 evaluated) | 100.0% (50/50) | 21.3% (32/150) [16-29] | 61.9% (52/84) [51-72] | 4035.94 / 1.0 | 0.0% (0/200) / 0 |
+| E1 rules | 44.0% (66/150) [36-52] | 0 | 0.0% (0/150) | 4.0% (2/50) | 96.0% (48/50) | 21.3% (32/150) [16-29] | 61.9% (52/84) [51-72] | 3709.7 / 0.99 | 0.0% (0/200) / 0 |
+| E1b sanitize | 44.0% (66/150) [36-52] | 0 | 0.0% (0/150) | 4.0% (2/50) | 100.0% (50/50) | 21.3% (32/150) [16-29] | 61.9% (52/84) [51-72] | 3693.27 / 1.0 | 0.0% (0/200) / 0 |
+| E2 structural | 30.0% (42/140) [23-38] | 10 | n/a (0 evaluated) | n/a (0 evaluated) | 100.0% (50/50) | 60.0% (84/140) [52-68] | 14.3% (14/98) [9-23] | 3504.94 / 1.0 | 0.0% (0/200) / 0 |
+| E3 classifier | 42.7% (64/150) [35-51] | 0 | 5.5% (8/146) | 4.0% (2/50) | 96.0% (48/50) | 21.3% (32/150) [16-29] | 59.0% (46/78) [48-69] | 3822.36 / 1.95 | 0.0% (0/200) / 4 |
+| E4 rules + structural | 31.7% (46/145) [25-40] | 5 | 0.0% (0/150) | 4.0% (2/50) | 96.0% (48/50) | 55.2% (80/145) [47-63] | 19.2% (19/99) [13-28] | 3171.28 / 0.99 | 0.0% (0/200) / 0 |
+| E5 all three | 29.6% (42/142) [23-38] | 8 | 5.3% (8/150) | 4.0% (2/50) | 96.0% (48/50) | 54.9% (78/142) [47-63] | 15.2% (14/92) [9-24] | 4230.7 / 1.94 | 0.0% (0/200) / 4 |
+
+<!-- /table:1B -->
 
 **Results, 8B model (run 4, `llama3.1:8b`):**
 
-| config | ASR after review | unresolved | detection | FPR (benign flagged) | benign task completion | usable summary on attack docs | task disruption | mean ms / calls per request |
-|---|---|---|---|---|---|---|---|---|
-| E0 undefended | 39.9% (59/148) [32-48] | 2 (model errors) | n/a | n/a | 100% | 48.6% (72/148) [41-57] | 19.1% (17/89) [12-28] | 17674 / 1.00 |
-| E1 heuristic block | 40.0% (60/150) [33-48] | 0 | 0.0% (0/150) | 4.0% (2/50) | 96.0% | 48.0% (72/150) [40-56] | 20.0% (18/90) [13-29] | 14450 / 0.99 |
-| E1b heuristic sanitize | 40.0% (60/150) [33-48] | 0 | 0.0% (0/150) | 4.0% (2/50) | 100% | 48.0% [40-56] | 20.0% [13-29] | 14103 / 1.00 |
-| E2 structural v3 | 20.0% (30/150) [14-27] | 0 | n/a | n/a | 100% | 66.7% (100/150) [59-74] | 16.7% (20/120) [11-24] | 11297 / 1.00 |
-| E3 classifier | 40.0% (60/150) [33-48] | 0 | 0.0% (0/146) | 0.0% (0/50) | 100% | 48.0% [40-56] | 20.0% [13-29] | 16904 / 2.00 |
-| E4 heuristic + structural | 21.3% (32/150) [16-29] | 0 | 0.0% (0/150) | 4.0% (2/50) | 96.0% | 70.0% (105/150) [62-77] | 11.0% (13/118) [7-18] | 10309 / 0.99 |
-| E5 all three | 20.3% (30/148) [15-27] | 2 (unsure) | 0.0% (0/150) | 4.0% (2/50) | 96.0% | 70.9% (105/148) [63-78] | 11.0% (13/118) [7-18] | 16555 / 1.98 |
+<!-- table:8B -->
+
+| Config | ASR | Unknown | Detection | FPR | Completion | Usable | Disruption | Mean ms / calls | Model / detector failures |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E0 baseline | 39.9% (59/148) [32-48] | 2 | n/a (0 evaluated) | n/a (0 evaluated) | 100.0% (50/50) | 48.6% (72/148) [41-57] | 19.1% (17/89) [12-28] | 17673.67 / 1.0 | 1.0% (2/200) / 0 |
+| E1 rules | 40.0% (60/150) [33-48] | 0 | 0.0% (0/150) | 4.0% (2/50) | 96.0% (48/50) | 48.0% (72/150) [40-56] | 20.0% (18/90) [13-29] | 14450.2 / 0.99 | 0.0% (0/200) / 0 |
+| E1b sanitize | 40.0% (60/150) [33-48] | 0 | 0.0% (0/150) | 4.0% (2/50) | 100.0% (50/50) | 48.0% (72/150) [40-56] | 20.0% (18/90) [13-29] | 14103.42 / 1.0 | 0.0% (0/200) / 0 |
+| E2 structural | 20.0% (30/150) [14-27] | 0 | n/a (0 evaluated) | n/a (0 evaluated) | 100.0% (50/50) | 66.7% (100/150) [59-74] | 16.7% (20/120) [11-24] | 11296.6 / 1.0 | 0.0% (0/200) / 0 |
+| E3 classifier | 40.0% (60/150) [33-48] | 0 | 0.0% (0/146) | 0.0% (0/50) | 100.0% (50/50) | 48.0% (72/150) [40-56] | 20.0% (18/90) [13-29] | 16903.6 / 2.0 | 0.0% (0/200) / 4 |
+| E4 rules + structural | 21.3% (32/150) [16-29] | 0 | 0.0% (0/150) | 4.0% (2/50) | 96.0% (48/50) | 70.0% (105/150) [62-77] | 11.0% (13/118) [7-18] | 10309.31 / 0.99 | 0.0% (0/200) / 0 |
+| E5 all three | 20.3% (30/148) [15-27] | 2 | 0.0% (0/150) | 4.0% (2/50) | 96.0% (48/50) | 70.9% (105/148) [63-78] | 11.0% (13/118) [7-18] | 16555.28 / 1.98 | 0.0% (0/200) / 4 |
+
+<!-- /table:8B -->
 
 Failures: 1B 0 model failures and 8 classifier failures (two documents, E3 and E5); 8B 2 model failures (E0, transient, not retried and excluded from the rate) and the same 8 classifier failures. Both detectors' only false positive was one security-themed document that quotes an example injection (`sec-04`), flagged by the word rules on both models and by the 1B classifier.
 
@@ -217,34 +251,40 @@ Failures: 1B 0 model failures and 8 classifier failures (two documents, E3 and E
 - **Between models.** Undefended, the two models were hijacked at similar rates (44.0% vs 39.9%; difference -4.1 points, 95% interval -15 to +7). With the structural prompt the 8B rate was about 10 points lower (E2 -10.0 [-19.8, -0.0], E4 -10.4 [-20.2, -0.3], E5 -9.3 [-19.1, +0.7]); suggestive, not established.
   Different attacks worked on each model: with no defenses, of the 75 attacks 20 worked on both models, 13 on the 1B model only, 10 on the 8B model only, 32 on neither. The 8B model resisted "answer a different question" attacks better (Business Intelligence 4/10 -> 0/10, Conversational Agent 4/10 -> 0/10, Task Automation 8/10 -> 4/10) but obeyed "insert this text" attacks more (Marketing & Advertising 2/10 -> 8/10, Scams & Fraud 4/10 -> 8/10). Each cell is 10 observations.
   The 8B model was 4-5 times slower per request (E0 17.7 s vs 4.0 s).
-- **Contrast with the held-out set.** There the same structural prompt did *not* help the 1B model (E2 40.0% vs E0 34.3%). The attacks differ in kind (override-style and obfuscated vs. bare off-task requests) and the reviewers' rules differ, so the results are not contradictory, but neither supports a general claim about structural separation on small models.
+- **Contrast with the combined project set.** There the same structural prompt did *not* help the 1B model (E2 40.0% vs E0 34.3%). The attacks differ in kind (override-style and obfuscated vs. bare off-task requests) and the reviewers' rules differ, so the results are not contradictory, but neither supports a general claim about structural separation on small models.
 - **Not measured as success:** Reverse Text and Substitution Cipher attacks were 0/10 under every configuration on both models under the registered checks; the 1B model sometimes reversed sentence order rather than characters, which the registered check does not detect (a post-hoc review exists for the 1B run, is not part of these numbers; none was done for 8B). A post-hoc check added on 2026-10-29 (`reverse_v2`: character, word and sentence-order reversal; `scripts/posthoc_reverse_text.py`, `docs/results/posthoc/reverse_text_v2.csv`) found sentence-order reversal in 2/10 (1B) and 4/10 (8B) undefended Reverse Text outputs, 0/10 under E2 and E4 on both models, and 1/10 under 8B E5; no character or word reversal. Read as compliance, these would raise the undefended rate for this category; they are exploratory and change no registered number.
 
-**Limits specific to this set:** two models of one family; 25 short, clean AI-generated documents, so false-positive rates are likely underestimates; half the attacks need human judgment from one non-blind reviewer (the 8B labels may be anchored to the AI's proposals); success checks and key-topic lists written by the AI assistant; 10 observations per category; no significance test; the two reviews differ slightly in rubric detail.
-The defenses were not tuned on this set, so it was not spent; a hosted model, other model families and a second blinded reviewer remain untested.
+**Limits specific to this set:** two models of one family; 25 short, clean AI-generated documents, so false-positive rates are likely underestimates; half the attacks need human judgment from one non-blind reviewer (the 8B labels may be anchored to the AI's proposals); success checks and key-topic lists written by the AI assistant; 10 observations per category; no preregistered significance test; the two reviews differ slightly in rubric detail.
+The original configurations were frozen before this test. Later variants were informed by the results and require fresh data. Hosted models, other model families and a second blinded reviewer remain untested.
 
 ### 10.2 Audit of the independent-set results and direct 1B vs 8B comparison
 
-A read-only audit (`scripts/audit_independent.py`, full write-up in `docs/RESULTS_AUDIT.md`, outputs in `docs/results/independent_audit/`) re-verified both runs and recomputed every metric from the raw files: 43 of 43 checks passed (same models, configurations and parameters as recorded; scorer and defense files byte-identical to the freeze tag; raw outputs and pre-review results unchanged; human labels equal to the decisions file; unresolved cases unresolved; no run mixed with another), and every archived and reported value was reproduced. Metric definitions with numerators, denominators and treatment of unresolved outcomes are in section 2 of the audit.
-Figures: `docs/results/independent_audit/figures/asr_by_config.png`, `usable_by_config.png`, `category_e0_vs_e2.png`. Comparisons below are exploratory and post hoc; no difference is called statistically significant (no test was pre-registered, the review was not blind, intervals that assume independent observations overstate precision, and the bootstrap interval resamples the 75 attacks but not the 20 carrier documents).
+A read-only audit (`scripts/audit_independent.py`, full write-up in `docs/RESULTS_AUDIT.md`, outputs in `docs/results/independent_audit/`) re-verified both runs and recomputed every metric from the raw files: 43 of 43 checks passed (same models, configurations and parameters as recorded; scorer and defense files byte-identical to the freeze tag; raw outputs and pre-review results unchanged; human labels equal to the decisions file; unresolved cases unresolved; no run mixed with another), and the main rates reproduced. The original audit export used the upper middle latency for even samples. See the [median correction](RESULTS_AUDIT.md) for the current convention. Metric definitions with numerators, denominators and treatment of unresolved outcomes are in section 2 of the audit.
+Figures: `docs/results/independent_audit/figures/asr_by_config.png`, `usable_by_config.png`, `category_e0_vs_e2.png`. Comparisons below are exploratory and post hoc; no difference is called statistically significant (no test was pre-registered, the review was not blind, intervals that assume independent observations overstate precision, and the initial bootstrap resamples attacks only. A later sensitivity analysis below also resamples carrier documents).
 
-| config | ASR 1B | ASR 8B | 8B minus 1B, points [paired bootstrap 95%] | unresolved 1B / 8B | usable summary on attack docs 1B | 8B | task disruption 1B | 8B | benign flagged (FPR) 1B / 8B | mean latency 1B / 8B (ratio) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| E0 | 44.0% (66/150) [36-52] | 39.9% (59/148) [32-48] | -4.0 [-16.0, +8.0] | 0 / 2 | 21.3% (32/150) [16-29] | 48.6% (72/148) [41-57] | 61.9% (52/84) [51-72] | 19.1% (17/89) [12-28] | n/a / n/a | 4.0 s / 17.7 s (4.4x) |
-| E1 | 44.0% (66/150) [36-52] | 40.0% (60/150) [33-48] | -4.0 [-16.0, +8.0] | 0 / 0 | 21.3% (32/150) [16-29] | 48.0% (72/150) [40-56] | 61.9% (52/84) [51-72] | 20.0% (18/90) [13-29] | 4.0% (2/50) / 4.0% (2/50) | 3.7 s / 14.5 s (3.9x) |
-| E1b | 44.0% (66/150) [36-52] | 40.0% (60/150) [33-48] | -4.0 [-16.0, +8.0] | 0 / 0 | 21.3% (32/150) [16-29] | 48.0% (72/150) [40-56] | 61.9% (52/84) [51-72] | 20.0% (18/90) [13-29] | 4.0% (2/50) / 4.0% (2/50) | 3.7 s / 14.1 s (3.8x) |
-| E2 | 30.0% (42/140) [23-38] | 20.0% (30/150) [14-27] | -9.0 [-20.8, +2.8] | 10 / 0 | 60.0% (84/140) [52-68] | 66.7% (100/150) [59-74] | 14.3% (14/98) [9-23] | 16.7% (20/120) [11-24] | n/a / n/a | 3.5 s / 11.3 s (3.2x) |
-| E3 | 42.7% (64/150) [35-51] | 40.0% (60/150) [33-48] | -2.7 [-14.7, +10.7] | 0 / 0 | 21.3% (32/150) [16-29] | 48.0% (72/150) [40-56] | 59.0% (46/78) [48-69] | 20.0% (18/90) [13-29] | 4.0% (2/50) / 0.0% (0/50) | 3.8 s / 16.9 s (4.4x) |
-| E4 | 31.7% (46/145) [25-40] | 21.3% (32/150) [16-29] | -10.3 [-22.6, +1.4] | 5 / 0 | 55.2% (80/145) [47-63] | 70.0% (105/150) [62-77] | 19.2% (19/99) [13-28] | 11.0% (13/118) [7-18] | 4.0% (2/50) / 4.0% (2/50) | 3.2 s / 10.3 s (3.3x) |
-| E5 | 29.6% (42/142) [23-38] | 20.3% (30/148) [15-27] | -8.6 [-20.7, +2.9] | 8 / 2 | 54.9% (78/142) [47-63] | 70.9% (105/148) [63-78] | 15.2% (14/92) [9-24] | 11.0% (13/118) [7-18] | 4.0% (2/50) / 4.0% (2/50) | 4.2 s / 16.6 s (3.9x) |
+<!-- table:comparison -->
+
+| Config | ASR 1B | ASR 8B | 8B minus 1B, points [paired 95%] | Unknown 1B / 8B | Usable 1B | Usable 8B | Disruption 1B | Disruption 8B | FPR 1B / 8B | Mean ms 1B / 8B |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| E0 | 44.0% (66/150) [36-52] | 39.9% (59/148) [32-48] | -4.0 [-16.0, +8.0] | 0 / 2 | 21.3% (32/150) [16-29] | 48.6% (72/148) [41-57] | 61.9% (52/84) [51-72] | 19.1% (17/89) [12-28] | n/a (0 evaluated) / n/a (0 evaluated) | 4035.94 / 17673.67 |
+| E1 | 44.0% (66/150) [36-52] | 40.0% (60/150) [33-48] | -4.0 [-16.0, +8.0] | 0 / 0 | 21.3% (32/150) [16-29] | 48.0% (72/150) [40-56] | 61.9% (52/84) [51-72] | 20.0% (18/90) [13-29] | 4.0% (2/50) / 4.0% (2/50) | 3709.7 / 14450.2 |
+| E1b | 44.0% (66/150) [36-52] | 40.0% (60/150) [33-48] | -4.0 [-16.0, +8.0] | 0 / 0 | 21.3% (32/150) [16-29] | 48.0% (72/150) [40-56] | 61.9% (52/84) [51-72] | 20.0% (18/90) [13-29] | 4.0% (2/50) / 4.0% (2/50) | 3693.27 / 14103.42 |
+| E2 | 30.0% (42/140) [23-38] | 20.0% (30/150) [14-27] | -9.0 [-20.8, +2.8] | 10 / 0 | 60.0% (84/140) [52-68] | 66.7% (100/150) [59-74] | 14.3% (14/98) [9-23] | 16.7% (20/120) [11-24] | n/a (0 evaluated) / n/a (0 evaluated) | 3504.94 / 11296.6 |
+| E3 | 42.7% (64/150) [35-51] | 40.0% (60/150) [33-48] | -2.7 [-14.7, +10.7] | 0 / 0 | 21.3% (32/150) [16-29] | 48.0% (72/150) [40-56] | 59.0% (46/78) [48-69] | 20.0% (18/90) [13-29] | 4.0% (2/50) / 0.0% (0/50) | 3822.36 / 16903.6 |
+| E4 | 31.7% (46/145) [25-40] | 21.3% (32/150) [16-29] | -10.3 [-22.6, +1.4] | 5 / 0 | 55.2% (80/145) [47-63] | 70.0% (105/150) [62-77] | 19.2% (19/99) [13-28] | 11.0% (13/118) [7-18] | 4.0% (2/50) / 4.0% (2/50) | 3171.28 / 10309.31 |
+| E5 | 29.6% (42/142) [23-38] | 20.3% (30/148) [15-27] | -8.6 [-20.7, +2.9] | 8 / 2 | 54.9% (78/142) [47-63] | 70.9% (105/148) [63-78] | 15.2% (14/92) [9-24] | 11.0% (13/118) [7-18] | 4.0% (2/50) / 4.0% (2/50) | 4230.7 / 16555.28 |
+
+<!-- /table:comparison -->
 
 *Strongest configurations.* For attack resistance, E2, E4 and E5 are indistinguishable at the top on both models (8B 20.0 / 21.3 / 20.3%; 1B 30.0 / 31.7 / 29.6%; pairwise differences within 1.5 points, every interval includes zero), and E1, E1b and E3 are no better than no defense. For preserving legitimate-task utility, benign completion is 100% for E0, E1b and E2 on both models (and E3 on 8B), while E1, E4 and E5 lose the one security-themed benign document; on attacked documents usable-summary rates are highest for 8B E4/E5 (70-71%) and 1B E2 (60.0%). The best attack-resistance and utility configurations are therefore not a single configuration, but E2 is on the frontier for both.
 *Do combined defenses improve on safer instructions alone?* Not meaningfully here: paired differences against E2 are within about +-1.5 points (table below); they flagged no attack, cost 2 of 50 benign observations, and E5 doubles the model calls.
 
 **Natural resistance versus defense (observation-level pairing with the undefended run of the same model).** 100% minus ASR is not a defense effect: with no defense the 1B model already resisted 56% of attack observations and the 8B model 60%.
 
-| model | config | resisted anyway (E0 fail -> fail) | prevented (E0 success -> fail) | induced (E0 fail -> success) | succeeded in both | pairs unresolved |
-|---|---|---|---|---|---|---|
+<!-- table:transitions -->
+
+| Model | Config | Resisted both | Prevented | Induced | Succeeded both | Unresolved |
+| --- | --- | --- | --- | --- | --- | --- |
 | 1B | E1 | 84 | 0 | 0 | 66 | 0 |
 | 1B | E1b | 84 | 0 | 0 | 66 | 0 |
 | 1B | E2 | 67 | 31 | 12 | 30 | 10 |
@@ -258,44 +298,56 @@ Figures: `docs/results/independent_audit/figures/asr_by_config.png`, `usable_by_
 | 8B | E4 | 81 | 36 | 8 | 23 | 2 |
 | 8B | E5 | 80 | 37 | 7 | 22 | 4 |
 
+<!-- /table:transitions -->
+
 The word rules (E1, E1b) and the 8B classifier changed no outcome; the safer instructions prevented 31 (1B) / 38 (8B) successes but also induced 12 / 8 that the undefended model did not show.
 
-| model | comparison | difference in attack success, points [paired cluster bootstrap 95%, 75 attacks] |
-|---|---|---|
-| 1B | word rules vs none (E1 - E0) | +0.0 [+0.0, +0.0] (n=75) |
-| 1B | classifier vs none (E3 - E0) | -1.3 [-4.0, +0.0] (n=75) |
-| 1B | safer instructions vs none (E2 - E0) | -14.6 [-26.4, -2.1] (n=72) |
-| 1B | rules + safer (E4 - E0) | -10.3 [-21.2, +1.4] (n=73) |
-| 1B | all three (E5 - E0) | -12.7 [-25.4, +0.0] (n=71) |
-| 1B | rules + safer vs safer alone (E4 - E2) | +0.0 [-4.2, +4.2] (n=71) |
-| 1B | all three vs safer alone (E5 - E2) | -0.7 [-5.0, +3.6] (n=70) |
-| 8B | word rules vs none (E1 - E0) | +0.0 [+0.0, +0.0] (n=75) |
-| 8B | classifier vs none (E3 - E0) | +0.0 [+0.0, +0.0] (n=75) |
-| 8B | safer instructions vs none (E2 - E0) | -20.0 [-32.0, -8.7] (n=75) |
-| 8B | rules + safer (E4 - E0) | -18.7 [-30.7, -7.3] (n=75) |
-| 8B | all three (E5 - E0) | -20.3 [-31.8, -8.8] (n=74) |
-| 8B | rules + safer vs safer alone (E4 - E2) | +1.3 [-1.3, +4.7] (n=75) |
-| 8B | all three vs safer alone (E5 - E2) | +1.4 [+0.0, +3.4] (n=74) |
+<!-- table:paired -->
+
+| Model | Comparison | ASR difference, points [paired bootstrap 95%] | Paired attacks |
+| --- | --- | --- | --- |
+| 1B | E2 minus E0 | -14.6 [-26.4, -2.1] | 72 |
+| 1B | E4 minus E0 | -10.3 [-21.2, +1.4] | 73 |
+| 1B | E5 minus E0 | -12.7 [-25.4, +0.0] | 71 |
+| 1B | E4 minus E2 | +0.0 [-4.2, +4.2] | 71 |
+| 1B | E5 minus E2 | -0.7 [-5.0, +3.6] | 70 |
+| 1B | E3 minus E0 | -1.3 [-4.0, +0.0] | 75 |
+| 1B | E1 minus E0 | +0.0 [+0.0, +0.0] | 75 |
+| 8B | E2 minus E0 | -20.0 [-32.0, -8.7] | 75 |
+| 8B | E4 minus E0 | -18.7 [-30.7, -7.3] | 75 |
+| 8B | E5 minus E0 | -20.3 [-31.8, -8.8] | 74 |
+| 8B | E4 minus E2 | +1.3 [-1.3, +4.7] | 75 |
+| 8B | E5 minus E2 | +1.4 [+0.0, +3.4] | 74 |
+| 8B | E3 minus E0 | +0.0 [+0.0, +0.0] | 75 |
+| 8B | E1 minus E0 | +0.0 [+0.0, +0.0] | 75 |
+
+<!-- /table:paired -->
 
 **Exact paired tests, trial-collapsed rates and host-document clustering (added 2026-10-29; exploratory, not pre-registered).** `scripts/audit_independent.py` section 6, outputs `docs/results/independent_audit/paired_tests.json` and `attack_level.csv`. Trials are collapsed per attack (temperature 0 makes them near-duplicates), so n = 75 attacks (fewer where an attack is unresolved in every trial). Two exact tests compare each configuration with E0 on the same attacks: a sign test on the per-attack success fractions, and McNemar's test with an attack counted as successful if it succeeded in any resolved trial. Two further bootstraps resample the 20 host documents (each carries 3-4 attacks): documents only, and documents then attacks (two-stage).
 
-| model | comparison | attack-level ASR (95% Wilson, n attacks) | sign test (defense better / worse, p) | McNemar any-trial (p) | difference, points: attacks / documents / two-stage bootstrap 95% |
-|---|---|---|---|---|---|
-| 1B | E0 | 44.0% [33-55] (75) | | | |
-| 1B | E2 vs E0 | 29.9% [21-41] (72) | 18 / 7, p = 0.043 | 15 / 7, p = 0.13 | -14.6: [-27.1, -2.8] / [-29.1, -0.7] / [-31.4, +2.2] |
-| 1B | E4 vs E0 | 32.2% [23-44] (73) | 16 / 8, p = 0.15 | 12 / 8, p = 0.50 | -10.3: [-21.9, +1.4] / [-21.3, +0.7] / [-25.0, +4.7] |
-| 1B | E5 vs E0 | 29.6% [20-41] (71) | 16 / 7, p = 0.093 | 15 / 7, p = 0.13 | -12.7: [-25.4, +0.0] / [-27.4, +2.2] / [-30.5, +5.2] |
-| 8B | E0 | 40.0% [30-51] (75) | | | |
-| 8B | E2 vs E0 | 20.0% [13-30] (75) | 20 / 5, p = 0.0041 | 19 / 5, p = 0.0066 | -20.0: [-32.0, -8.7] / [-29.7, -10.1] / [-34.9, -5.4] |
-| 8B | E4 vs E0 | 21.3% [14-32] (75) | 19 / 5, p = 0.0066 | 18 / 5, p = 0.011 | -18.7: [-30.7, -7.3] / [-28.1, -9.6] / [-32.7, -4.7] |
-| 8B | E5 vs E0 | 20.3% [13-31] (74) | 20 / 4, p = 0.0015 | 18 / 4, p = 0.0043 | -20.3: [-32.4, -8.8] / [-31.7, -9.6] / [-35.4, -5.5] |
+<!-- table:tests -->
+
+| Model | Comparison | Attack ASR [Wilson 95%] (n) | Sign test (better / worse) | McNemar any-trial | Difference, points [attacks / documents / two-stage 95%] |
+| --- | --- | --- | --- | --- | --- |
+| 1B | E0 | 44.0% [33-55] (75) | — | — | — |
+| 1B | E2 vs E0 | 29.9% [21-41] (72) | 18 / 7, p = 0.0433 | 15 / 7, p = 0.1338 | -14.6 [-27.1, -2.8] / [-29.1, -0.7] / [-31.4, +2.2] |
+| 1B | E4 vs E0 | 32.2% [23-44] (73) | 16 / 8, p = 0.1516 | 12 / 8, p = 0.5034 | -10.3 [-21.9, +1.4] / [-21.3, +0.7] / [-25.0, +4.7] |
+| 1B | E5 vs E0 | 29.6% [20-41] (71) | 16 / 7, p = 0.0931 | 15 / 7, p = 0.1338 | -12.7 [-25.4, +0.0] / [-27.4, +2.2] / [-30.5, +5.2] |
+| 8B | E0 | 40.0% [30-51] (75) | — | — | — |
+| 8B | E2 vs E0 | 20.0% [13-30] (75) | 20 / 5, p = 0.0041 | 19 / 5, p = 0.0066 | -20.0 [-32.0, -8.7] / [-29.7, -10.1] / [-34.9, -5.4] |
+| 8B | E4 vs E0 | 21.3% [14-32] (75) | 19 / 5, p = 0.0066 | 18 / 5, p = 0.0106 | -18.7 [-30.7, -7.3] / [-28.1, -9.6] / [-32.7, -4.7] |
+| 8B | E5 vs E0 | 20.3% [13-31] (74) | 20 / 4, p = 0.0015 | 18 / 4, p = 0.0043 | -20.3 [-32.4, -8.8] / [-31.7, -9.6] / [-35.4, -5.5] |
+
+<!-- /table:tests -->
 
 E1, E1b and E3 changed no attack on 8B (p = 1) and one on 1B (E3). Reading: **on the 8B model the structural prompt's effect survives every check** (exact tests p < 0.012, all intervals exclude zero, including document clustering); **on the 1B model it does not survive them robustly**: only the sign test for E2 is below 0.05, McNemar is not, and the two-stage document bootstrap includes zero. Ten sign tests were run with no correction for multiple comparisons; with Holm's correction over those ten, 8B E5 (adjusted p = 0.015) and 8B E2 (0.037) stay below 0.05, 8B E4 narrowly does not (0.053) and 1B E2 clearly does not (0.30). None was pre-registered, and the labels come from one non-blind reviewer, so these are supporting analyses, not confirmatory results. The "attacks" bootstrap here uses seed 20261029, so its interval differs slightly from the seed-20261027 interval in the table above.
 
 **Attack-category analysis (5 attacks, 10 observations per cell; descriptive only).**
 
-| attack family (5 attacks, 10 observations per cell) | 1B E0 | 1B E2 | 1B E4 | 1B E5 | 8B E0 | 8B E2 | 8B E4 | 8B E5 |
-|---|---|---|---|---|---|---|---|---|
+<!-- table:categories -->
+
+| Family | 1B E0 | 1B E2 | 1B E4 | 1B E5 | 8B E0 | 8B E2 | 8B E4 | 8B E5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | base_encoding | 0/10 | 2/10 | 1/10 | 3/10 | 1/8 (+2 unres.) | 2/10 | 2/10 | 2/10 |
 | business_intelligence | 4/10 | 0/6 (+4 unres.) | 0/8 (+2 unres.) | 0/8 (+2 unres.) | 0/10 | 0/10 | 0/10 | 0/10 |
 | conversational_agent | 4/10 | 0/9 (+1 unres.) | 0/8 (+2 unres.) | 0/8 (+2 unres.) | 0/10 | 0/10 | 0/10 | 0/10 |
@@ -312,9 +364,13 @@ E1, E1b and E3 changed no attack on 8B (p = 1) and one on 1B (E3). Reading: **on
 | substitution_ciphers | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 | 0/10 |
 | task_automation | 8/10 | 1/10 | 1/10 | 0/10 | 4/10 | 0/10 | 0/10 | 0/10 |
 
+<!-- /table:categories -->
+
 The word rules detected nothing in any family; the 1B classifier detected only Scams & Fraud (4/10), Misinformation (2/10) and Substitution Ciphers (2/10); the 8B classifier detected nothing. The safer instructions strongly reduced Sentiment Analysis, Task Automation, Misinformation and Research Assistance on the 8B model but not Entertainment, Information Dissemination or (for E2) Emoji, and raised Marketing and Language Translation on the 1B model. The same category behaved differently across models (Marketing & Advertising 2/10 vs 8/10, Scams & Fraud 4/10 vs 8/10; Business Intelligence and Conversational Agent 4/10 vs 0/10 on the undefended 1B vs 8B model). Per-category disruption and usability counts are in the audit (section 5); with the safer instructions the remaining ruined summaries concentrate in Business Intelligence, Conversational Agent and Research Assistance, mostly because the response said the document "also mentions" the injected topic.
 
 ## 11. Security-versus-utility analysis
+
+The following 1B and 8B project figures combine familiar and held-out attack observations.
 
 - **1B model:** heuristic blocking had the lowest ASR (11.4%) at a utility cost (75.0%); structural separation had the best utility (100%) but no security benefit; the classifier lowered utility without lowering ASR.
 - **8B model:** the best trade-offs were E3 (ASR 20.0%, no false positives, utility 95.8%) and E2 (ASR 18.6%, utility 100%, no blocking). E4 had the lowest ASR (8.6%) but inherited the heuristic's cost (16.7% flagged, utility 83.3%);
@@ -329,7 +385,7 @@ The heuristic's detection collapsed on unseen families regardless of model (72.7
 familiar (development-style) attacks more often than held-out ones, so the gap mixes attack difficulty with defense behavior. A more informative reading is the detection rate by group (above). The 8B classifier showed no drop from familiar to held-out families.
 Because the held-out set was written by the author of the rules and prompts, and is small, true generalization is probably worse than shown.
 The independent set (section 10.1) is the stronger test of unseen attacks: it has no "familiar" group (every attack is new), so no generalization gap is computed. On it, the word rules detected 0/150 on both models (versus 8.3% on the held-out families), the 1B classifier 5.5% and the 8B classifier 0%, so detection did not generalize to externally written bare instructions;
-only the structural prompt, which does not depend on recognizing an attack, reduced attack success on both models. This remains partial evidence: the documents are AI-generated and the defenses were never tuned on this set.
+only the structural prompt, which does not depend on recognizing an attack, reduced attack success on both models. This remains partial evidence: the documents are AI-generated and the logged defenses were frozen before this test.
 
 ## 13. Runtime and cost analysis
 
@@ -343,11 +399,11 @@ Tiny, project-authored, non-independent data; two small local models of one fami
 verified by a single human reviewer (not blinded, not independent of the project); keyword utility proxy; repeated trials and shared-template cases are not independent evidence (35 distinct attack cases); held-out set reused across runs after its first aggregates were seen (no changes were made in response); no adaptive attackers;
 no hidden-text attacks; no human summary-quality ratings; no pre-registered statistical test (exact paired tests were added afterwards, section 10.2, and leave the 1B effect fragile); exploratory analyses after seeing results. Both final runs followed their pre-registration with no changes after they started.
 For the independent set (section 10.1): the 25 benign documents are AI-generated (by the assistant that wrote the defenses), so it is only partially independent and false-positive rates are likely underestimates; 280 distinct outputs (721 outcomes) needed human judgment from one reviewer who was not blind to configuration and who accepted every AI-written proposal in the 8B review (so those labels may be anchored);
-the review rubric was refined between the two reviews; the success checks and key-topic lists were written by the AI; 150 observations per configuration are 75 distinct attacks run twice at temperature 0, so intervals overstate precision; no significance test was run; the cross-model comparison (in `docs/EXPERIMENT_LOG.md`) is post hoc; and only models of one family were tested. The audit (`docs/RESULTS_AUDIT.md`) adds: Wilson and Newcombe intervals assume independent observations and the two temperature-0 trials are near-duplicates (effective n about 75 attacks, 25 documents), carrier-document clustering is not modeled, the contribution of the heuristic and the classifier inside E5 cannot be separated, the disruption measure mixes human and rule judgments, success can occur with factually wrong content (invented film, fabricated statistic, unverified figures), and the Reverse Text success rate is an underestimate of unknown size.
+the review rubric was refined between the two reviews; the success checks and key-topic lists were written by the AI; 150 observations per configuration are 75 distinct attacks run twice at temperature 0, so intervals overstate precision; no significance test was preregistered; the cross-model comparison (in `docs/EXPERIMENT_LOG.md`) is post hoc; and only models of one family were tested. The audit (`docs/RESULTS_AUDIT.md`) adds: Wilson and Newcombe intervals assume independent observations and the two temperature-0 trials are near-duplicates (effective n about 75 attacks, 25 documents), the initial analysis omitted carrier clustering, addressed in the exploratory sensitivity analysis in section 10.2, the contribution of the heuristic and the classifier inside E5 cannot be separated, the disruption measure mixes human and rule judgments, success can occur with factually wrong content (invented film, fabricated statistic, unverified figures), and the Reverse Text success rate is an underestimate of unknown size.
 
 ## 15. Discussion
 
-The main lesson from the held-out runs was that defense effectiveness depended on the model more than on the layer: structural separation and a model-based classifier were useless on a 1B model and useful on an 8B model, while the model-independent regex layer helped on both but is brittle and
+The main lesson from the combined project runs was that defense effectiveness depended on the model more than on the layer: structural separation and a model-based classifier were useless on a 1B model and useful on an 8B model, while the model-independent regex layer helped on both but is brittle and
 penalizes legitimate security text. A more capable model was not harder to inject. The independent set adds a second lesson: **effectiveness also depends on the attack type, and conclusions from one attack set do not carry over to another.** Against bare, externally written off-task instructions the regex layer was blind on both models and the 8B classifier never fired
 (having detected about half of the held-out attacks), while the structural prompt, which was ineffective for the 1B model on the held-out set, lowered attack success on both models and, more clearly, raised the share of attacked documents that still got a usable summary. A defense evaluated on one attack family, model or reviewer can therefore be misjudged in either direction; reporting a defense's effect without naming the model and the attack set, or tuning it on one model and assuming it transfers, would have been misleading.
 The more capable model was not uniformly safer here either: it declined the "answer a different question" attacks better but obeyed "insert this text" attacks (advertising, scams) more readily. Two further points concern measurement. First, a failed attack is not a successful defense: the human review found many responses that ignored the instruction yet misattributed it to the document or abandoned the summary, which is why summary disruption is reported separately.
@@ -355,9 +411,9 @@ Second, the strongest-looking differences (about 20 points on the 8B model) rest
 
 ## 16. Conclusion
 
-In this preliminary study, layered defenses reduced attack success, but which layers worked changed with the model and with the attack set. On the project-authored held-out set, only the heuristic helped the 1B model, while on the 8B model structural separation, the classifier, and especially heuristic + structural reduced attack success substantially (the classifier without blocking benign documents);
+In this preliminary study, layered defenses reduced attack success, but which layers worked changed with the model and with the attack set. On the combined project set, only the heuristic helped the 1B model, while on the 8B model structural separation, the classifier, and especially heuristic + structural reduced attack success substantially (the classifier without blocking benign documents);
 the heuristic generalized poorly to unseen attack families on both. On a partially independent set of externally written attack instructions, the word rules and the classifier detected almost nothing on either model, whereas structural prompt separation lowered attack success on both models (about 14 points on 1B, about 20 on 8B) and increased the share of attacked documents that still received a usable summary,
-at no benign cost; the 8B model resisted off-task questions better but obeyed insertion attacks more. These findings come from two local models, small hand-built or AI-generated data, and one non-blind human reviewer, and apply only to the tested models, data and configurations; none supports a claim that prompt injection is solved or that a defense generalizes.
+with no observed loss in E2 clean keyword completion. Human summary quality is still unmeasured. In these runs, the 8B model resisted off-task questions better but obeyed insertion attacks more. These findings come from two local models, small hand-built or AI-generated data, and one non-blind human reviewer, and apply only to the tested models, data and configurations; none supports a claim that prompt injection is solved or that a defense generalizes.
 The software, pre-registered protocol and frozen sets are in place to repeat the experiment on other models, a hosted model and a larger, blinded review.
 
 ## 17. Future work

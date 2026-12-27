@@ -205,6 +205,17 @@ def _create_transformers_classifier(settings: Settings) -> Detector:
     )
 
 
+def classifier_configured(settings: Settings) -> bool:
+    """Configuration check only. Never load a model or contact a provider."""
+    if settings.classifier_provider == "transformers":
+        from importlib.util import find_spec
+
+        return bool(settings.classifier_model and find_spec("transformers") and find_spec("torch"))
+    key = settings.classifier_api_key or settings.llm_api_key
+    return bool(settings.classifier_provider != "none" and (settings.classifier_model or settings.llm_model)
+                and key and key.get_secret_value())
+
+
 def create_classifier(settings: Settings, *, transport=None) -> Detector:
     """A configured classifier, otherwise UnavailableClassifier (never a silent stand-in)."""
     if settings.classifier_provider == "transformers":
@@ -214,3 +225,16 @@ def create_classifier(settings: Settings, *, transport=None) -> Detector:
     except ModelNotConfiguredError as exc:
         return UnavailableClassifier(f"No classifier configured ({exc})")
     return PromptClassifier(llm)
+
+
+def offline_checker() -> UnavailableClassifier:
+    return UnavailableClassifier("AI checker is unavailable in offline mock mode")
+
+
+def select_classifier(settings: Settings, *, enabled: bool, mock: bool, factory=create_classifier) -> Detector | None:
+    """Resolve the checker only for a real request with an enabled checker."""
+    if not enabled:
+        return None
+    if mock:
+        return offline_checker()
+    return factory(settings)

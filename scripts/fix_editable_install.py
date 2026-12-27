@@ -24,7 +24,7 @@ def hidden_pth_files(site_packages: Path) -> list[Path]:
     flag = getattr(stat, "UF_HIDDEN", 0)
     if not flag:
         return []
-    return [p for p in sorted(site_packages.glob("*.pth")) if os.stat(p).st_flags & flag]
+    return [p for p in sorted(site_packages.glob("*.pth")) if getattr(os.stat(p), "st_flags", 0) & flag]
 
 
 ROOT = Path(__file__).resolve().parents[1]

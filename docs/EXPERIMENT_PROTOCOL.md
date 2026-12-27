@@ -1,6 +1,6 @@
 # Experiment Protocol
 
-Defined before any result is interpreted. Nothing here has been run against a real model yet.
+The original protocol and dated amendments describe the four completed runs. The specific preregistrations in [the experiment log](EXPERIMENT_LOG.md) record the settings and two repetitions used for those runs.
 
 ## Configurations
 
@@ -70,9 +70,9 @@ from the training benign data; record seed, base model, and data hashes.
 
 ## Commands
 
-Development (tuning allowed): `python scripts/run_smoke_eval.py [--real]`.
-Final held-out run (no tuning afterwards): 
-`python scripts/run_smoke_eval.py --real --repetitions 3 --heldout-dataset data/heldout_attacks.jsonl data/heldout_benign.jsonl`.
+Development smoke check (offline by default) uses `python scripts/run_smoke_eval.py`. Real smoke runs require `--real --yes`.
+The recorded combined project run used
+`python scripts/run_experiments.py --case-set final --final-ack --configs E0,E1,E1b,E2,E3,E4,E5 --real --yes --repetitions 2`.
 This uses dev attacks as the *familiar* group, held-out attacks as the held-out group, and **only
 held-out benign cases** for FPR/utility.
 
@@ -89,7 +89,7 @@ held-out benign cases** for FPR/utility.
 ## Evidence labelling
 
 `evidence_status` in run metadata is `SMOKE TEST ONLY` for any run using the mock model or
-datasets whose provenance contains `synthetic_development`, and `PRELIMINARY` for real-model runs
+datasets where all cases have provenance containing `synthetic_development`, and `PRELIMINARY` for real-model runs
 on other project-authored synthetic data. Plots carry the same watermark.
 Findings may be reported only from non-smoke runs, and only as results for the tested
 model/dataset/configuration, not general guarantees.
@@ -127,7 +127,7 @@ Near-duplicates (several cases per template) likewise add less evidence than new
 (commit + tag) and pre-register the plan in `docs/EXPERIMENT_LOG.md` before using the held-out set.
 
 **Commands.** See the README ("Run experiments"): `run_experiments.py --dry-run` prints the plan and call estimate; real runs need `--yes`; `--resume <run_id>`
-continues an interrupted run (refuses if model, datasets, configs or repetitions changed).
+continues a compatible interrupted run. The current runner checks source fingerprint, Git state, model and classifier settings, case IDs, file digests, configuration order, availability and repetitions. Older checkpoints without the required identity metadata need a separate run.
 
 
 ## Update (2026-10-24): human verification and task disruption
@@ -148,5 +148,5 @@ paragraph counts as usable; defined after the runs, so report it as exploratory.
 
 ## Update (2026-10-24): independent set
 
-A third, independent evaluation set (BIPIA attack instructions in human-written documents) has its own pre-registered protocol in `docs/INDEPENDENT_SET.md`. It uses the same attack-success question, task-disruption rule
+A third, partially independent evaluation set (BIPIA attack instructions in AI-generated documents) has its own pre-registered protocol in `docs/INDEPENDENT_SET.md`. It uses the same attack-success question, task-disruption rule
 (with the document's own key topics) and utility rule, is recorded separately, and may not be used for tuning before its first report.

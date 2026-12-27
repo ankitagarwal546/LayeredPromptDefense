@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from injection_defense.config import MAX_DOCUMENT_CHARS, MAX_INSTRUCTION_CHARS, DefenseConfig
+from injection_defense.config import MAX_DOCUMENT_CHARS, MAX_INSTRUCTION_CHARS, PRESETS, DefenseConfig, get_preset
 
 
 class SummarizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    preset: str | None = None
     document_text: str = Field(min_length=1, max_length=MAX_DOCUMENT_CHARS)
     instruction: str = Field(
         default="Summarize this document.", min_length=1, max_length=MAX_INSTRUCTION_CHARS
@@ -25,6 +27,25 @@ class SummarizeRequest(BaseModel):
     include_prompt: bool = False
     # None -> server default preset (DEFAULT_DEFENSE_PRESET).
     defenses: DefenseConfig | None = None
+
+    @model_validator(mode="after")
+    def resolve_defenses(self) -> "SummarizeRequest":
+        if self.preset is not None:
+            if self.defenses is not None:
+                raise ValueError("Choose either preset or defenses")
+            self.defenses = get_preset(self.preset)
+        elif self.defenses is not None:
+            cfg = self.defenses
+            # Accept older clients sending a name alone or a preset plus overrides.
+            if cfg.name in PRESETS:
+                preset = get_preset(cfg.name)
+                resolved = preset.model_copy(update=cfg.model_dump(exclude_unset=True))
+                if resolved != preset:
+                    resolved.name = f"{cfg.name} (custom)"
+                self.defenses = resolved
+            elif cfg.model_fields_set == {"name"}:
+                raise ValueError("Unknown preset. Custom defenses require explicit settings.")
+        return self
 
     @field_validator("document_text", "instruction")
     @classmethod
@@ -108,7 +129,7 @@ class SummarizeResponse(BaseModel):
     # allow: nothing flagged. warn: processed but something was flagged/sanitized, or a layer
     # could not run. block: no summary was delivered.
     enforcement_decision: Literal["allow", "warn", "block"]
-    layers_run: list[str] = Field(default_factory=list)  # layers that actually executed
+    layers_run: list[str] = Field(default_factory=list)  # timed checks only, structural prompting is recorded in defenses
     reached_model: bool  # False when a defense blocked the request before generation
     summary: str | None = None
     defenses: DefenseConfig

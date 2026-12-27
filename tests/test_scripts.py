@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from conftest import ScriptedLLM
+from injection_defense.config import Settings
 from injection_defense.evaluation.execute import execute_run
 from injection_defense.evaluation.registry import build_case_set
 
@@ -19,7 +20,7 @@ DATA = ROOT / "data"
 def run_script(name, *args, cwd, env_extra=None):
     import os
 
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LLM_", "CLASSIFIER_"))}
+    env = {k: v for k, v in os.environ.items() if k.lower() not in Settings.model_fields}
     env.update(env_extra or {})
     return subprocess.run([sys.executable, str(ROOT / "scripts" / name), *args], cwd=cwd, env=env,
                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
@@ -244,3 +245,47 @@ def test_quality_rating_kit_is_blind_and_aggregates_by_condition(tmp_path):
     summary = list(csv.DictReader((tmp_path / "q_key" / "quality_summary.csv").open()))
     assert {s["config"] for s in summary} == {"E0", "E2"}
     assert sum(int(s["rated"]) for s in summary) == len(rows) - 1 and all(s["faithful_mean"] == "5.0" for s in summary)
+
+
+@pytest.mark.parametrize("script,option", [("run_smoke_eval.py", "--experiments"), ("run_experiments.py", "--configs")])
+def test_mock_cli_and_dry_runs_do_not_load_classifier(tmp_path, script, option):
+    # A local import sentinel keeps the subprocess offline even if transformers is installed.
+    sentinel = tmp_path / "loaded"
+    (tmp_path / "transformers.py").write_text(
+        f"from pathlib import Path\nPath({str(sentinel)!r}).touch()\nraise AssertionError('model loaded')\n")
+    (tmp_path / "torch.py").write_text("")
+    env = {"PYTHONPATH": str(tmp_path), "CLASSIFIER_PROVIDER": "transformers", "CLASSIFIER_MODEL": "test",
+           "LLM_PROVIDER": "openai_compatible", "LLM_MODEL": "test", "LLM_API_KEY": "test"}
+    out = tmp_path / "out"
+    args = (option, "E0,E3", "--out", str(out))
+    for mode in (("--dry-run",), ("--real", "--dry-run"), ()):
+        res = run_script(script, *args, *mode, cwd=tmp_path, env_extra=env)
+        assert res.returncode == 0, res.stderr
+        assert not sentinel.exists()
+        if mode:
+            assert not out.exists()
+    folder, = out.iterdir()
+    assert "E3" in json.loads((folder / "metadata.json").read_text())["unavailable_experiments"]
+
+
+def test_analysis_rejects_partial_run(tmp_path):
+    def stop(_):
+        raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        execute_run(case_set=build_case_set("dev", DATA), experiment_names=["E0"], llm=ScriptedLLM(),
+                    classifier=None, repetitions=1, results_dir=tmp_path, run_id="abcdef012345", progress=stop)
+    res = run_script("analyze_results.py", "abcdef012345", "--results-dir", str(tmp_path), cwd=tmp_path)
+    assert res.returncode == 2 and "partial" in res.stderr
+    assert not (tmp_path / "abcdef012345/analysis").exists()
+
+
+def test_quality_rejects_duplicate_rating_ids(tmp_path):
+    kit = tmp_path / "kit"
+    key = tmp_path / "kit_key"
+    kit.mkdir()
+    key.mkdir()
+    (key / "rating_key.csv").write_text("blind_id\nQ1\nQ2\n")
+    (kit / "ratings.csv").write_text("blind_id,faithful,coverage,usable,rater\nQ1,3,4,yes,A\nQ1,4,5,yes,A\n")
+    res = run_script("summarize_quality.py", str(kit), cwd=tmp_path)
+    assert res.returncode == 2 and "exactly once" in res.stderr

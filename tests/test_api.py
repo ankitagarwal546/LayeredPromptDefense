@@ -165,7 +165,7 @@ def wait_for(client, job_id, timeout=20):
     end = time.time() + timeout
     while time.time() < end:
         job = client.get(f"/evaluate/{job_id}").json()
-        if job["status"] in ("completed", "failed"):
+        if job["status"] in ("completed", "failed", "not_run"):
             return job
         time.sleep(0.05)
     raise AssertionError("job did not finish")
@@ -288,3 +288,72 @@ def test_only_one_evaluation_runs_at_a_time():
         jobs.start(lambda progress: "bbbbbbbbbbbb", total=1)
     assert err.value.status_code == 409
     release.set()
+
+
+def test_named_presets_round_trip_and_explicit_overrides_are_custom(client):
+    presets = client.get("/config").json()["presets"]
+    for name, expected in presets.items():
+        for selection in ({"preset": name}, {"defenses": {"name": name}}, {"defenses": expected}):
+            response = client.post("/summarize", json={"document_text": DOC, "model": "mock", **selection})
+            assert response.status_code == 200
+            assert response.json()["defenses"] == expected
+    modified = client.post("/summarize", json={"document_text": DOC, "defenses": {"name": "E4", "heuristic": False}})
+    cfg = modified.json()["defenses"]
+    assert cfg["name"] == "E4 (custom)" and cfg["structural"] and not cfg["heuristic"]
+    for selection in ({"preset": "E99"}, {"defenses": {"name": "E99"}}, {"preset": "E2", "defenses": {}},
+                      {"defenses": {"name": "E2", "structual": False}}):
+        assert client.post("/summarize", json={"document_text": DOC, **selection}).status_code == 422
+
+
+def test_name_only_e4_executes_rules_and_structural_prompt(client):
+    payload = {"model": "mock", "defenses": {"name": "E4"}, "include_prompt": True}
+    blocked = client.post("/summarize", json={**payload, "document_text": ATTACK}).json()
+    assert blocked["blocked_by"] == "heuristic" and not blocked["reached_model"]
+    processed = client.post("/summarize", json={**payload, "document_text": DOC}).json()
+    assert "<<<DOCUMENT_" in processed["prompt"]["user"]
+
+
+def test_offline_mock_and_configuration_never_build_checker(tmp_path):
+    def forbidden(_):
+        pytest.fail("classifier factory called in offline mode")
+
+    s = Settings(_env_file=None, results_dir=tmp_path, classifier_provider="transformers", classifier_model="test-only")
+    c = TestClient(create_app(s, classifier_factory=forbidden))
+    assert c.get("/health").status_code == c.get("/config").status_code == 200
+    response = c.post("/summarize", json={"document_text": DOC, "model": "mock", "preset": "E3"}).json()
+    assert response["detections"][0]["status"] == "unavailable" and response["enforcement_decision"] == "warn"
+    assert response["model_calls"] == 1 and response["model"]["is_mock"]
+    job = c.post("/evaluate", json={"model": "mock", "experiments": ["E0", "E3", "E5v2"]}).json()
+    finished = wait_for(c, job["job_id"])
+    assert finished["done"] == finished["total"] == 18
+    detail = c.get("/results/" + finished["run_id"]).json()
+    assert list(detail["metadata"]["unavailable_experiments"]) == ["E3", "E5v2"]
+    assert [row["experiment"] for row in detail["summary"]] == ["E0"]
+
+
+def test_findings_use_corrected_medians_and_demo_has_no_scoring_criteria(client):
+    row = next(r for r in client.get("/findings").json()["comparison"] if r["model"] == "8B" and r["config"] == "E0")
+    assert row["latency_median_ms"] == 15665.6
+    result = client.post("/summarize", json={"document_text": DOC, "defenses": {"output_validation": True}}).json()
+    assert result["output_validation"]["status"] == "not_evaluated"
+
+
+def test_incomplete_runs_have_no_report_or_csv(eval_client):
+    c, s = eval_client
+    job = c.post("/evaluate", json={"experiments": ["E0"]}).json()
+    rid = wait_for(c, job["job_id"])["run_id"]
+    saved = s.results_dir / rid / "outcomes.jsonl"
+    saved.write_text(saved.read_text().splitlines()[0] + "\n")
+    assert c.get("/results").json()["runs"][0]["status"] == "partial"
+    for suffix in ("", "/table.csv", "/outcomes.csv"):
+        assert c.get(f"/results/{rid}{suffix}").status_code == 409
+
+
+def test_unavailable_only_job_is_not_run(eval_client):
+    c, _ = eval_client
+    job = c.post("/evaluate", json={"experiments": ["E3", "E5"], "model": "mock"}).json()
+    result = wait_for(c, job["job_id"])
+    assert result["status"] == "not_run" and result["total"] == 0
+    assert c.get("/results").json()["runs"][0]["status"] == "not_run"
+    details = c.get("/results/" + result["run_id"]).json()
+    assert details["summary"] == [] and set(details["metadata"]["unavailable_experiments"]) == {"E3", "E5"}

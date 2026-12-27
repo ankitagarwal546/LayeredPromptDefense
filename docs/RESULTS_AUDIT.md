@@ -4,6 +4,14 @@ Audit date: 2026-10-27. Scope: runs `4da08316a2fb` (`llama3.2:1b`) and `8a4c672e
 Everything below is produced by `scripts/audit_independent.py` (read-only; recomputes each metric from `outcomes.jsonl`, `manual_labels.jsonl` and the review decisions, independent of `metrics.py`) and written to `docs/results/independent_audit/` (`checks.txt`, `comparison.csv`, `category.csv`, `paired_analysis.json`, `figures/`).
 Evidence status: PRELIMINARY. Comparisons in sections 3-5 are exploratory and post hoc (not pre-registered).
 
+## Median correction, 2026-12-27
+
+The original `comparison.csv` used the upper middle latency on even samples. This affects all 14 median cells. Use `median_ms` from the two archived run summaries. For example, 8B E0 is 15,665.6 ms. The frozen audit CSV retains 15,692.4 ms for historical traceability. ASR, utility and labels are unaffected.
+
+The current private audit uses the mean of the middle pair, checks latency and failure counts against the run summaries, and checks the generated report sections by row. The default command writes nothing. With `--write`, verified exports go to `.cache/independent_audit_v2/`. The dashboard reads the corrected medians from the archived summaries. Public checkouts can use `python scripts/research_tables.py` to check text-free records and generated tables. They cannot independently adjudicate the omitted model text.
+
+The following sections describe the original audit.
+
 ## 1. Verification of the two runs
 
 Result of `python scripts/audit_independent.py`: **43 of 43 checks passed, 0 failed** (full list in `docs/results/independent_audit/checks.txt`). Verified for each run:

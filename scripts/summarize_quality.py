@@ -30,7 +30,11 @@ def main() -> int:
     kit = Path(args.kit)
     key_dir = kit.parent / f"{kit.name}_key"
     ratings = list(csv.DictReader((kit / "ratings.csv").open(encoding="utf-8")))
-    key = {r["blind_id"]: r for r in csv.DictReader((key_dir / "rating_key.csv").open(encoding="utf-8"))}
+    entries = list(csv.DictReader((key_dir / "rating_key.csv").open(encoding="utf-8")))
+    key = {r["blind_id"]: r for r in entries}
+    if len(key) != len(entries) or len(ratings) != len(key) or {r["blind_id"] for r in ratings} != set(key):
+        print("Each expected blind ID must appear exactly once in the sheet and key", file=sys.stderr)
+        return 2
 
     problems, rated = [], []
     for r in ratings:

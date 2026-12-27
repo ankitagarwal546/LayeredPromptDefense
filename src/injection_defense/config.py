@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +67,7 @@ class DefenseConfig(BaseModel):
     are separate: see pipeline.py.
     """
 
+    model_config = ConfigDict(extra="forbid")
     name: str = "custom"
     heuristic: bool = False
     heuristic_policy: Literal["block", "sanitize", "flag_only"] = "block"

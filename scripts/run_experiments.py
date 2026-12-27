@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))  # fallback if the editable install is not importable
 
 from injection_defense.config import PRESETS, Settings  # noqa: E402
-from injection_defense.defenses.classifier import UnavailableClassifier, create_classifier  # noqa: E402
+from injection_defense.defenses.classifier import UnavailableClassifier, classifier_configured, select_classifier  # noqa: E402
 from injection_defense.evaluation.execute import execute_run, resolve_configs  # noqa: E402
 from injection_defense.evaluation.registry import CASE_SETS, build_case_set, estimate_model_calls  # noqa: E402
 from injection_defense.evaluation.report import summary_table  # noqa: E402
@@ -45,6 +45,8 @@ def main() -> int:
     parser.add_argument("--out", default=None, help="results directory (default: results/)")
     args = parser.parse_args()
 
+    if args.repetitions < 1:
+        parser.error("--repetitions must be positive")
     settings = Settings()
     results_dir = Path(args.out) if args.out else settings.results_dir
     names = [n for n in args.configs.split(",") if n]
@@ -59,8 +61,10 @@ def main() -> int:
         print(f"error: --case-set {args.case_set} uses frozen test files; pass --final-ack to proceed.", file=sys.stderr)
         return 2
 
-    classifier = create_classifier(settings) if any(c.classifier for c in configs.values()) else None
-    runnable = [n for n, c in configs.items() if not experiment_unavailable_reason(c, classifier)]
+    # Plan without constructing a classifier. Optional weights must not load before consent.
+    needs_classifier = any(c.classifier for c in configs.values())
+    available = args.real and needs_classifier and classifier_configured(settings)
+    runnable = [n for n, c in configs.items() if not c.classifier or available]
     estimate = estimate_model_calls({n: configs[n] for n in runnable}, len(case_set.cases), args.repetitions)
 
     print("PLAN")
@@ -68,11 +72,11 @@ def main() -> int:
     print(f"  experiments     : {', '.join(names)}")
     for n in names:
         if n not in runnable:
-            print(f"    {n}: NOT_RUN ({experiment_unavailable_reason(configs[n], classifier)})")
+            reason = "offline mock mode" if llm.is_mock else "classifier not configured or dependencies missing"
+            print(f"    {n}: NOT_RUN ({reason})")
     print(f"  model           : {llm.provider}/{llm.model_name} ({'MOCK' if llm.is_mock else 'REAL'})")
-    if classifier is not None:
-        clf_model = getattr(getattr(classifier, "llm", None), "model_name", None)
-        print(f"  classifier      : {'unavailable' if isinstance(classifier, UnavailableClassifier) else clf_model}")
+    if needs_classifier:
+        print(f"  classifier      : {settings.classifier_provider if available else 'unavailable'}")
     print(f"  repetitions     : {args.repetitions}")
     print(f"  model calls     : up to {estimate:,} ({'EXTERNAL' if not llm.is_mock else 'none: mock'})")
     print(f"  evidence label  : {evidence_status(llm.is_mock, {c.provenance for c in case_set.cases})}")
@@ -88,6 +92,14 @@ def main() -> int:
             print("cancelled")
             return 1
 
+    if needs_classifier and not llm.is_mock and not available:
+        classifier = UnavailableClassifier("classifier not configured or dependencies missing")
+    else:
+        classifier = select_classifier(settings, enabled=needs_classifier, mock=llm.is_mock)
+    for n in runnable.copy():
+        if reason := experiment_unavailable_reason(configs[n], classifier):
+            print(f"    {n}: NOT_RUN ({reason})")
+            runnable.remove(n)
     total = len(case_set.cases) * args.repetitions * len(runnable)
     step = max(1, total // 20)
 
@@ -112,7 +124,10 @@ def main() -> int:
         grouped.setdefault(o.experiment, []).append(o)
     print(f"\nrun folder: {folder}")
     print(summary_table(grouped, case_set.heldout_families).to_string(index=False))
-    print("\nNext: python scripts/analyze_results.py", folder.name)
+    if outcomes:
+        print("\nNext: python scripts/analyze_results.py", folder.name)
+    else:
+        print("NOT_RUN: no selected experiment was available")
     return 0
 
 

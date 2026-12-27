@@ -4,7 +4,7 @@ Only datasets listed here can be selected; clients never supply file paths.
   dev    development fixtures (tuning allowed)
   final  dev attacks (familiar group) + held-out attacks + held-out benign cases. Use once, after
          freezing the code. Dev benign cases are excluded because they informed tuning.
-  independent  BIPIA attack instructions inside human-written documents plus those documents as benign cases
+  independent  BIPIA attack instructions inside AI-generated documents plus those documents as benign cases
          (data/independent/, built by scripts/build_independent_set.py). All attack families are new, so there is
          no "familiar" group. Use once, after freezing; never tune on it (docs/INDEPENDENT_SET.md).
 """

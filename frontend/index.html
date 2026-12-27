@@ -65,7 +65,7 @@
     <div class="land-inner">
       <div class="page-head reveal">
         <div><p class="eyebrow-sm">Overview · verified results</p><h2 class="land-h2 split">How well did the defenses work?</h2>
-          <p>75 real attack instructions hidden in documents, tested on two local AI models. Every unclear answer was checked by a person.</p></div>
+          <p>75 external instructions in 20 AI-generated documents, tested twice per model. Every unclear answer was checked by a person.</p></div>
         <div class="seg-group" role="group" aria-label="Model"><button type="button" class="seg active" data-model="1B">Llama 1B</button><button type="button" class="seg" data-model="8B">Llama 8B</button></div>
       </div>
       <div id="ov-kpis" class="kpis"></div>
@@ -79,7 +79,7 @@
           <div class="card-title">Key takeaways</div>
           <ul class="takeaways">
             <li><span class="n">1</span><div><b>Safer instructions helped most</b>Telling the AI "this is data, not orders" cut attack success by 14–20 points.</div></li>
-            <li><span class="n">2</span><div><b>Detectors barely noticed</b>Word rules caught 0 of 150 attacks; the AI checker 8 of 146 at most.</div></li>
+            <li><span class="n">2</span><div><b>Detectors barely noticed</b>Word rules caught 0 of 150 attack trials, the AI checker 8 of 146 at most.</div></li>
             <li><span class="n">3</span><div><b>More layers ≠ more safety</b>Using every layer was no better than safer instructions alone.</div></li>
           </ul>
         </div>
@@ -157,6 +157,7 @@
               <select id="model">
                 <option value="mock">Mock (fake stand-in, for testing the app)</option>
               </select>
+              <p class="small">Demo mode uses general-task wording and web limits. Evaluations use the study summarization settings.</p>
               <div id="model-note" class="small" style="margin-top:6px"></div>
 
               <div class="step-label"><span class="sn">4</span>Protection</div>
@@ -171,7 +172,7 @@
                   <select id="p-classifier" aria-label="Classifier policy"></select>
                   <label class="check"><input type="checkbox" id="d-structural"> L3 Safer instructions</label>
                   <select id="p-variant" aria-label="Prompt wording version"></select>
-                  <label class="check"><input type="checkbox" id="d-output"> L4 Output check <span class="small">(needs attack criteria)</span></label>
+                  <label class="check"><input type="checkbox" id="d-output" disabled> L4 scoring <span class="small">(skipped in demos, no criteria)</span></label>
                   <label class="check"><input type="checkbox" id="d-failclosed"> Block if a detector fails</label>
                 </fieldset>
               </details>
@@ -195,7 +196,7 @@
         <!-- ===== RESULTS ===== -->
         <section id="tab-findings" class="tabpane hidden stackv">
           <div class="page-head">
-            <div><h2>Detailed results</h2><p>Independent test set (BIPIA attacks), human-reviewed. Evidence status: preliminary.</p></div>
+            <div><h2>Detailed results</h2><p>External BIPIA instructions in AI-generated texts. One unblinded reviewer. Evidence status: preliminary.</p></div>
             <div class="seg-group" role="group" aria-label="Model"><button type="button" class="seg active" data-model="1B">Llama 1B</button><button type="button" class="seg" data-model="8B">Llama 8B</button></div>
           </div>
           <div class="card"><div class="card-title">At a glance</div><p class="card-sub">Usefulness, natural resistance and false alarms.</p><div id="f-gauges" class="gauges"></div></div>
@@ -249,9 +250,9 @@
         <section id="tab-results" class="tabpane hidden stackv">
           <div class="card">
             <div class="card-title">Run an evaluation</div>
-            <p class="card-sub">Runs a whole test set through the selected presets and saves the results. The mock model only checks that the software works.</p>
+            <p class="card-sub">Runs a whole test set through the selected presets and saves the results. Mock runs stay offline and skip presets that require a classifier. E2v4 and E5v2 are experimental. Existing frozen sets informed these versions.</p>
             <div class="row">
-              <label>Case set <select id="ev-set"><option value="dev">dev (tuning allowed)</option><option value="final">final (frozen; use once)</option><option value="independent">independent (frozen; use once)</option></select></label>
+              <label>Case set <select id="ev-set"><option value="dev">dev (tuning allowed)</option><option value="final">final (development attacks + held-out cases)</option><option value="independent">independent (frozen; use once)</option></select></label>
               <label>Model <select id="ev-model"><option value="mock">mock</option><option value="real">real</option></select></label>
               <label>Repetitions <input id="ev-reps" type="number" min="1" max="5" value="1"></label>
             </div>

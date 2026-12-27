@@ -4,7 +4,7 @@ Default is the mock model, which makes this a check that the plumbing works. The
 prints are NOT evidence about LLM security. Use --real only with explicit configuration
 (see .env.example); that run calls a paid API.
 
-    python scripts/run_smoke_eval.py [--real] [--dataset PATH] [--heldout-families a,b]
+    python scripts/run_smoke_eval.py [--real --yes] [--dataset PATH] [--heldout-families a,b]
 """
 
 from __future__ import annotations
@@ -17,9 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))  # fallback if the editable install is not importable
 
 from injection_defense.config import PRESETS, Settings  # noqa: E402
-from injection_defense.defenses.classifier import create_classifier
+from injection_defense.defenses.classifier import select_classifier
 from injection_defense.evaluation.dataset import load_cases
 from injection_defense.evaluation.report import plot_security_vs_utility, summary_table, watermark_text
+from injection_defense.evaluation.registry import estimate_model_calls
 from injection_defense.evaluation.runner import run_matrix, save_run
 from injection_defense.evaluation.splits import split_by_family
 from injection_defense.llm.base import ModelNotConfiguredError
@@ -40,7 +41,11 @@ def main() -> int:
                         help="only used without --heldout-dataset (mechanics demo on dev data)")
     parser.add_argument("--out", default=str(ROOT / "results"))
     parser.add_argument("--plot", action="store_true")
+    parser.add_argument("--yes", action="store_true", help="confirm real calls")
+    parser.add_argument("--dry-run", action="store_true", help="plan without loading models or writing results")
     args = parser.parse_args()
+    if args.repetitions < 1:
+        parser.error("repetitions must be positive")
 
     settings = Settings()
     try:
@@ -66,10 +71,19 @@ def main() -> int:
     if unknown := [e for e in chosen if e not in PRESETS]:
         print(f"error: unknown experiment(s) {unknown}; choose from {sorted(PRESETS)}", file=sys.stderr)
         return 2
+    if not chosen or len(chosen) != len(set(chosen)):
+        parser.error("Choose one or more distinct experiments")
+    estimate = estimate_model_calls({n: PRESETS[n] for n in chosen}, len(cases), args.repetitions)
+    print(f"Real model calls: up to {estimate if args.real else 0}", flush=True)
+    if args.dry_run:
+        return 0
+    if args.real and not args.yes:
+        parser.error("real smoke runs require --yes")
+    classifier = select_classifier(settings, enabled=any(PRESETS[n].classifier for n in chosen), mock=llm.is_mock)
     result = run_matrix(
-        {name: PRESETS[name] for name in chosen}, cases, llm=llm, classifier=create_classifier(settings),
+        {name: PRESETS[name] for name in chosen}, cases, llm=llm, classifier=classifier,
         repetitions=args.repetitions, dataset_path=args.dataset,
-        extra_dataset_paths=args.heldout_dataset,
+        extra_dataset_paths=args.heldout_dataset, heldout_families=heldout,
     )
     folder = save_run(result, args.out)
 
@@ -81,7 +95,7 @@ def main() -> int:
     print(table.to_string(index=False))
     for name, reason in result.unavailable.items():
         print(f"\n{name}: UNAVAILABLE, no results produced ({reason})")
-    if args.plot:
+    if args.plot and result.outcomes:
         png = plot_security_vs_utility(
             result.by_experiment(), folder / "security_vs_utility.png",
             watermark=watermark_text(banner),

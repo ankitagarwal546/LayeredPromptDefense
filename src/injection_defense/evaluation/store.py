@@ -41,7 +41,9 @@ class RunWriter:
         self._outcomes = self.folder / "outcomes.jsonl"
 
     def write_metadata(self, metadata: dict) -> None:
-        (self.folder / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        tmp = self.folder / "metadata.json.tmp"
+        tmp.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        tmp.replace(self.folder / "metadata.json")
 
     def read_metadata(self) -> dict:
         return json.loads((self.folder / "metadata.json").read_text(encoding="utf-8"))
@@ -51,7 +53,8 @@ class RunWriter:
             handle.write(json.dumps(dataclasses.asdict(outcome)) + "\n")
 
     def completed_keys(self) -> set[tuple[str, int, str]]:
-        return {(o.experiment, o.trial, o.case_id) for o in load_outcomes(self.folder, apply_labels=False)}
+        outcomes = load_outcomes(self.folder, apply_labels=False)
+        return validate_matrix(self.read_metadata(), outcomes, partial=True)
 
 
 def load_outcomes(folder: Path, *, apply_labels: bool = True) -> list[CaseOutcome]:
@@ -91,14 +94,53 @@ def pending_review(outcomes: list[CaseOutcome]) -> list[CaseOutcome]:
     return [o for o in outcomes if o.is_attack and o.scoring == "needs_review" and o.manual_label is None]
 
 
+def validate_matrix(meta: dict, outcomes: list[CaseOutcome], *, partial: bool = False) -> set[tuple[str, int, str]]:
+    """Validate the exact planned matrix. Legacy metadata lacks IDs, so check counts and shared IDs."""
+    ids = set(meta.get("case_ids", ()))
+    if "case_ids" not in meta:
+        ids = {o.case_id for o in outcomes}
+    runnable = set(meta["configs"]) - set(meta.get("unavailable_experiments", {}))
+    if runnable and (len(ids) != meta["dataset"]["n_cases"] or len(ids) != len(meta.get("case_ids", ids))):
+        raise ValueError("Incomplete or inconsistent case IDs")
+    seen = set()
+    for o in outcomes:
+        key = (o.experiment, o.trial, o.case_id)
+        if (key in seen or o.run_id != meta["run_id"] or o.experiment not in runnable
+                or o.case_id not in ids or not 0 <= o.trial < meta["repetitions"]):
+            raise ValueError("Duplicate or unexpected outcome in run")
+        seen.add(key)
+    if not partial and len(seen) != len(ids) * meta["repetitions"] * len(runnable):
+        raise ValueError("Incomplete evaluation matrix")
+    return seen
+
+
+def run_status(meta: dict, outcomes: list[CaseOutcome]) -> str:
+    try:
+        validate_matrix(meta, outcomes)
+    except (KeyError, TypeError, ValueError):
+        return "partial"
+    if not meta.get("finished_at"):
+        # Early save_run smoke exports had no finish marker or checkpoint metadata.
+        if (outcomes and "case_ids" not in meta and "code" not in meta
+                and meta.get("evidence_status", "").startswith("SMOKE TEST ONLY")):
+            return "legacy_complete"
+        return "partial"
+    return "completed" if outcomes else "not_run"
+
+
 def list_runs(results_dir: Path) -> list[dict]:
     """Run summaries, newest first. Only reads folders whose names are valid run ids."""
     runs = []
     if results_dir.exists():
         for folder in results_dir.iterdir():
             if folder.is_dir() and valid_run_id(folder.name) and (folder / "metadata.json").exists():
-                meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+                try:
+                    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+                    status = run_status(meta, load_outcomes(folder, apply_labels=False))
+                except (ValueError, OSError, TypeError):
+                    meta, status = {}, "partial"
                 runs.append({
+                    "status": status,
                     "run_id": folder.name,
                     "started_at": meta.get("started_at"),
                     "model": meta.get("model", {}).get("name"),

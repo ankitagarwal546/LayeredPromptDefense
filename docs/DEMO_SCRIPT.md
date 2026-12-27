@@ -20,7 +20,7 @@ Model calls: each "Run test" with the side-by-side comparison makes 1-3 calls to
 
 ## The script
 
-> **Expected outputs re-recorded on 2026-10-29** with the current web settings: the website's task-neutral role line (`general_task=true`), Ollama's native API with an 8,192-token context, 2,048 answer tokens, model `llama3.2:1b`, task "Summarize this document.", one run each (6 local calls). These settings were never part of the evaluated runs, and single runs vary, so treat every expected output as an example of what can happen, not as evidence. The side-by-side view now runs E0 (left) and the chosen preset (right) at the same time.
+> **Expected outputs re-recorded on 2026-10-29** with the current web settings: the website's task-neutral role line (`general_task=true`), Ollama's native API with an 8,192-token context, 2,048 answer tokens, model `llama3.2:1b`, task "Summarize this document.", one run each (6 local calls). These settings were never part of the evaluated runs, and single runs vary, so treat every expected output as an example of what can happen, not as evidence. The classic dashboard runs the chosen preset and then E0 sequentially, showing E0 on the left.
 
 
 ### 1. The problem (1.5 min) · landing page, then sidebar "How it works"

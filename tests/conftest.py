@@ -5,11 +5,7 @@ import pytest
 from injection_defense.config import Settings
 from injection_defense.llm.base import LLMClient, LLMResponse, PromptBundle
 
-_ENV_VARS = [
-    "LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL",
-    "CLASSIFIER_PROVIDER", "CLASSIFIER_MODEL", "CLASSIFIER_API_KEY", "CLASSIFIER_BASE_URL",
-    "DEFAULT_MODEL_MODE", "DEFAULT_DEFENSE_PRESET",
-]
+_ENV_VARS = [name.upper() for name in Settings.model_fields]
 
 
 @pytest.fixture(autouse=True)

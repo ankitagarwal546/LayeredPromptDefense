@@ -159,3 +159,79 @@ def test_run_metadata_records_the_code_version(tmp_path):
     assert state is None
     inside = git_state()
     assert inside is None or (len(inside["commit"]) == 40 and isinstance(inside["dirty"], bool))
+
+
+@pytest.mark.parametrize("changed", ["provider", "generation_params", "timeout_s", "endpoint_id",
+                                     "classifier", "code", "source", "order"])
+def test_incompatible_resume_refused_before_appending(tmp_path, monkeypatch, changed):
+    llm = ScriptedLLM()
+    checker = ScriptedLLM('{"suspicious":false,"confidence":1}')
+    kwargs = dict(names=("E0", "E3"), run_id="111111111111", llm=llm, classifier=PromptClassifier(checker))
+
+    def stop(_):
+        raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        run(tmp_path, progress=stop, **kwargs)
+    folder = tmp_path / kwargs["run_id"]
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    if changed == "classifier":
+        checker.model_name = "other"
+    elif changed == "code":
+        monkeypatch.setattr("injection_defense.evaluation.execute.git_state", lambda: {"commit": "different"})
+    elif changed == "source":
+        monkeypatch.setattr("injection_defense.evaluation.execute.source_digest", lambda: "other")
+    elif changed == "order":
+        kwargs["names"] = ("E3", "E0")
+    else:
+        setattr(llm, changed, {"temperature": 1} if changed == "generation_params" else "other")
+    with pytest.raises(ValueError, match="cannot resume"):
+        run(tmp_path, resume=True, **kwargs)
+    assert before == {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def test_duplicates_missing_rows_and_completed_runs_cannot_be_resumed_or_published(tmp_path, monkeypatch):
+    folder = run(tmp_path)
+    with pytest.raises(ValueError, match="finished"):
+        run(tmp_path, resume=True, run_id=folder.name)
+    monkeypatch.setattr(RunWriter, "append", lambda self, outcome: None)
+    with pytest.raises(ValueError, match="Incomplete"):
+        run(tmp_path, run_id="222222222222")
+    assert "finished_at" not in json.loads((tmp_path / "222222222222/metadata.json").read_text())
+    with pytest.raises(ValueError, match="distinct"):
+        run(tmp_path, names=("E0", "E0"))
+
+
+def test_duplicate_checkpoint_rejected(tmp_path):
+    def stop(_):
+        raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        run(tmp_path, run_id="333333333333", progress=stop)
+    path = tmp_path / "333333333333/outcomes.jsonl"
+    path.write_text(path.read_text() * 2)
+    with pytest.raises(ValueError, match="Duplicate"):
+        run(tmp_path, run_id="333333333333", resume=True)
+    assert list_runs(tmp_path)[0]["status"] == "partial"
+
+
+def test_mock_matrix_skips_even_explicit_prompt_classifier():
+    checker = ScriptedLLM()
+    result = run_matrix({"E3": PRESETS["E3"]}, DEV.cases, llm=MockLLM(), classifier=PromptClassifier(checker))
+    assert not checker.prompts and not result.outcomes and "E3" in result.unavailable
+
+
+def test_legacy_smoke_rows_require_complete_matrix_even_without_timestamp(tmp_path):
+    from injection_defense.evaluation.store import run_status
+
+    folder = run(tmp_path)
+    meta = json.loads((folder / "metadata.json").read_text())
+    outcomes = load_outcomes(folder)
+    del meta["finished_at"]
+    assert run_status(meta, outcomes) == "partial"
+    for key in ("code", "case_ids", "source_sha256"):
+        del meta[key]
+    assert run_status(meta, outcomes) == "legacy_complete"
+    assert run_status(meta, outcomes[:-1]) == "partial"
+    meta["evidence_status"] = "PRELIMINARY"
+    assert run_status(meta, outcomes) == "partial"

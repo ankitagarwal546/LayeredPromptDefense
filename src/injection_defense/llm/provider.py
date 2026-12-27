@@ -7,6 +7,7 @@ live endpoint in this repository's automated tests (which use a stubbed HTTP tra
 
 from __future__ import annotations
 
+from hashlib import sha256
 from urllib.parse import urlparse
 
 import httpx
@@ -41,8 +42,14 @@ class _HTTPClient(LLMClient):
         self._api_key = api_key
         self._http = httpx.Client(timeout=timeout_s, transport=transport)
         self.generation_params = {"temperature": temperature, "max_tokens": max_tokens}
+        self.timeout_s = timeout_s
         self._temperature = temperature
         self._max_tokens = max_tokens
+
+    @property
+    def endpoint_id(self) -> str:
+        # Compare endpoints on resume without recording URLs or credentials.
+        return sha256(getattr(self, "_url", ANTHROPIC_URL).encode()).hexdigest()
 
     def generate(self, prompt: PromptBundle) -> LLMResponse:
         try:

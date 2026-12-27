@@ -50,7 +50,7 @@ def main() -> int:
 
     try:
         from injection_defense.config import Settings
-        from injection_defense.defenses.classifier import UnavailableClassifier, create_classifier
+        from injection_defense.defenses.classifier import classifier_configured
         from injection_defense.llm.base import ModelNotConfiguredError
         from injection_defense.llm.provider import create_real_llm_client
     except ImportError as exc:
@@ -66,8 +66,7 @@ def main() -> int:
         print(f"real model: configured ({llm.provider} / {llm.model_name})")
     except ModelNotConfiguredError as exc:
         print(f"real model: NOT configured ({exc}); mock mode still works")
-    clf = create_classifier(settings)
-    print("classifier: " + ("unavailable (" + clf.reason + ")" if isinstance(clf, UnavailableClassifier) else "configured"))
+    print("classifier: " + ("configured (not loaded)" if classifier_configured(settings) else "unavailable"))
     print(f"data dir: {'ok' if (settings.data_dir / 'dev_cases.jsonl').exists() else 'MISSING dev_cases.jsonl'}")
 
     if args.ping:

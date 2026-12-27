@@ -2,7 +2,7 @@
 every reported metric from the raw files, a 1B-vs-8B comparison, per-category tables and charts.
 
     python scripts/audit_independent.py                      # prints the checks and metric tables
-    python scripts/audit_independent.py --write              # also writes docs/results/independent_audit/
+    python scripts/audit_independent.py --write              # also writes .cache/independent_audit_v2/
 
 It never writes to results/ or to the experiment records. Metrics are recomputed here from outcomes.jsonl,
 manual_labels.jsonl and the review decisions (not by calling metrics.py), then compared with the archived CSVs.
@@ -18,6 +18,7 @@ import json
 import math
 import random
 import re
+import statistics
 import subprocess
 import sys
 from collections import Counter, defaultdict
@@ -239,7 +240,8 @@ def metrics_for(run: dict, disruption: dict) -> dict:
             "benign_completion": (sum(1 for o in ben if o["task_completed"]), len([o for o in ben if o["task_completed"] is not None])),
             "disrupted": (cats["disrupted"], cats["disrupted"] + cats["usable"]), "usable": (cats["usable"], decided),
             "categories": dict(cats), "blocked_attacks": sum(1 for o in att if o["status"] == "blocked"),
-            "latency_mean_ms": sum(lat) / len(lat), "latency_median_ms": lat[len(lat) // 2],
+            "latency_mean_ms": statistics.fmean(lat), "latency_median_ms": statistics.median(lat),
+            "latency_p95_ms": lat[math.ceil(.95 * len(lat)) - 1], "n_rows": len(rows),
             "calls": sum(o["model_calls"] for o in rows if o["status"] != "error") / len([o for o in rows if o["status"] != "error"]),
             "model_failures": sum(1 for o in rows if o["status"] == "error"), "detector_failures": sum(o["detector_failures"] or 0 for o in rows),
         }
@@ -300,44 +302,39 @@ def family_table(run: dict, disruption: dict) -> dict:
 def compare_archive(name: str, m: dict) -> list[str]:
     """Differences between the recomputed metrics and the archived summary/task_disruption CSVs."""
     issues: list[str] = []
-    for r in csv.DictReader((ARCHIVE[name] / "summary.csv").open(encoding="utf-8")):
-        e, x = r["experiment"], m[r["experiment"]]
-        for key, fld in (("ASR", "asr"), ("detection_rate", "detect"), ("FPR", "fpr")):
-            mm = re.match(r"([\d.]+)% \((\d+)/(\d+)\)", r[key])
-            if mm and (int(mm.group(2)), int(mm.group(3))) != x[fld]:
-                issues.append(f"{name} {e} {key}: archive {mm.group(2)}/{mm.group(3)} vs recomputed {x[fld]}")
-        if int(r["ASR_unknown"]) != x["asr_unresolved"]:
-            issues.append(f"{name} {e} unresolved: archive {r['ASR_unknown']} vs recomputed {x['asr_unresolved']}")
-    for r in csv.DictReader((ARCHIVE[name] / "task_disruption.csv").open(encoding="utf-8")):
-        e, x = r["experiment"], m[r["experiment"]]
-        mm = re.match(r"([\d.]+)% \((\d+)/(\d+)\)", r["task_disruption"])
-        if (int(mm.group(2)), int(mm.group(3))) != x["disrupted"]:
-            issues.append(f"{name} {e} disruption: archive {mm.group(2)}/{mm.group(3)} vs recomputed {x['disrupted']}")
-        mm = re.match(r"([\d.]+)% \((\d+)/(\d+)\)", r["usable_on_attack"])
-        if (int(mm.group(2)), int(mm.group(3))) != x["usable"]:
-            issues.append(f"{name} {e} usable: archive {mm.group(2)}/{mm.group(3)} vs recomputed {x['usable']}")
+    def rate(k: int, n: int) -> str:
+        return f"{100 * (k / n):.1f}% ({k}/{n})" if n else "n/a (0 evaluated)"
+
+    for filename in ("summary.csv", "task_disruption.csv"):
+        with (ARCHIVE[name] / filename).open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        if Counter(r["experiment"] for r in rows) != Counter(CONFIGS):
+            issues.append(f"{name} {filename}: missing, duplicate or unexpected configurations")
+            continue
+        for row in rows:
+            e = row["experiment"]
+            x = m[e]
+            if filename == "summary.csv":
+                expected = {
+                    "ASR": rate(*x["asr"]), "ASR_unknown": x["asr_unresolved"],
+                    "detection_rate": rate(*x["detect"]), "FPR": rate(*x["fpr"]),
+                    "task_completion": rate(*x["benign_completion"]), "benign_blocked": rate(*x["benign_blocked"]),
+                    "model_failures": rate(x["model_failures"], x["n_rows"]), "detector_failures": x["detector_failures"],
+                    "mean_ms": round(x["latency_mean_ms"], 2), "median_ms": round(x["latency_median_ms"], 2),
+                    "p95_ms": round(x["latency_p95_ms"], 2), "model_calls": round(x["calls"], 2),
+                }
+            else:
+                expected = {"task_disruption": pct(*x["disrupted"]), "usable_on_attack": pct(*x["usable"])}
+            for field, value in expected.items():
+                if row.get(field) != str(value):
+                    issues.append(f"{name} {e} {field}: expected {value}, found {row.get(field)}")
     return issues
-
-
-def report_check(metrics: dict) -> list[str]:
-    """Every archived-table value must appear in section 10.1 of the report."""
-    text = (ROOT / "docs/FINAL_REPORT.md").read_text(encoding="utf-8")
-    sec = text[text.index("### 10.1"):text.index("## 11.")]
-    missing = []
-    for name in RUNS:
-        for fname, keys in (("summary.csv", ("ASR", "detection_rate", "FPR")), ("task_disruption.csv", ("task_disruption", "usable_on_attack"))):
-            for r in csv.DictReader((ARCHIVE[name] / fname).open(encoding="utf-8")):
-                for k in keys:
-                    mm = re.match(r"[\d.]+% \(\d+/\d+\)", r[k])
-                    if mm and mm.group(0) not in sec:
-                        missing.append(f"{name} {r['experiment']} {k}: {mm.group(0)}")
-    return missing
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results-dir", default=str(ROOT / "results"))
-    parser.add_argument("--write", action="store_true", help="write docs/results/independent_audit/ (tables, JSON, charts)")
+    parser.add_argument("--write", action="store_true", help="write .cache/independent_audit_v2/ (tables, JSON, charts)")
     parser.add_argument("--resamples", type=int, default=10000)
     args = parser.parse_args()
     results_dir = Path(args.results_dir)
@@ -353,9 +350,10 @@ def main() -> int:
     metrics = {n: metrics_for(runs[n], disr[n]) for n in RUNS}
     print("\n=== 2. recomputed metrics vs archived CSVs / report tables")
     issues = [i for n in RUNS for i in compare_archive(n, metrics[n])]
-    missing = report_check(metrics)
+    from research_tables import check_documents
+    missing = check_documents()
     print("archive discrepancies:", issues or "none")
-    print("report 10.1 values missing from the report:", missing or "none")
+    print("stale generated documents:", missing or "none")
 
     print("\n=== 3. metrics (numerator/denominator [95% Wilson interval, independence assumed]; unresolved counted separately)")
     for n in RUNS:
@@ -402,7 +400,7 @@ def main() -> int:
               f"documents+attacks [{100 * r['boot_two_stage']['lo']:+.1f}, {100 * r['boot_two_stage']['hi']:+.1f}]")
 
     fam = {n: family_table(runs[n], disr[n]) for n in RUNS}
-    if args.write:
+    if args.write and not issues and not missing and all(ok for _, ok, _ in checks):
         write_outputs(checks, metrics, trans, boot, fam, issues, missing, runs)
         write_extra(extra)
     return 0 if all(ok for _, ok, _ in checks) and not issues and not missing else 1
@@ -455,7 +453,7 @@ def extra_statistics(runs: dict, *, resamples: int) -> dict:
 
 def write_extra(extra: dict) -> None:
     """New files only; the archived audit outputs written by write_outputs are not touched by this."""
-    out = ROOT / "docs/results/independent_audit"
+    out = ROOT / ".cache/independent_audit_v2"
     (out / "paired_tests.json").write_text(json.dumps(extra, indent=1), encoding="utf-8")
     with (out / "attack_level.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -467,10 +465,10 @@ def write_extra(extra: dict) -> None:
 
 
 def write_outputs(checks, metrics, trans, boot, fam, issues, missing, runs) -> None:
-    out = ROOT / "docs/results/independent_audit"
+    out = ROOT / ".cache/independent_audit_v2"
     (out / "figures").mkdir(parents=True, exist_ok=True)
     (out / "checks.txt").write_text("\n".join(f"[{'PASS' if ok else 'FAIL'}] {n}" + (f"  ({d})" if d else "") for n, ok, d in checks)
-                                    + f"\n\narchive discrepancies: {issues or 'none'}\nreport values missing: {missing or 'none'}\n", encoding="utf-8")
+                                    + f"\n\narchive discrepancies: {issues or 'none'}\nstale generated documents: {missing or 'none'}\n", encoding="utf-8")
     with (out / "comparison.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["model", "config", "asr_k", "asr_n", "asr_unresolved", "detect_k", "detect_n", "fpr_k", "fpr_n", "fpr_security_k", "fpr_security_n",
