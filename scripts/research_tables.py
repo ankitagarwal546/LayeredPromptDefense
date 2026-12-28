@@ -19,8 +19,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from injection_defense.config import LOGGED_PRESETS  # noqa: E402
 from injection_defense.evaluation import disruption, report  # noqa: E402
-from injection_defense.evaluation.metrics import CaseOutcome, RateResult  # noqa: E402
+from injection_defense.evaluation.metrics import CaseOutcome, RateResult, exact_binomial_two_sided  # noqa: E402
 from injection_defense.evaluation.store import load_labels, validate_matrix  # noqa: E402
+import quality_aggregates as quality  # noqa: E402
 from task_disruption import fmt  # noqa: E402
 
 ARCHIVES = ROOT / "docs/results"
@@ -95,10 +96,15 @@ def verified_rows(folder: Path, run_id: str) -> dict[str, dict]:
     return result
 
 
-def table(header: str, rows) -> str:
-    lines = [header, " | ".join(["---"] * (header.count("|") + 1))]
-    lines.extend(" | ".join(map(str, row)) for row in rows)
-    return "\n".join(f"| {line} |" for line in lines)
+def table(header: str, rows, *, text_columns: int | None = None) -> str:
+    columns = header.count("|") + 1
+    if text_columns is None:
+        alignment = "| " + " | ".join(["---"] * columns) + " |"
+    else:
+        alignment = "|" + "|".join(["---"] * text_columns + ["---:"] * (columns - text_columns)) + "|"
+    lines = [f"| {header} |", alignment]
+    lines.extend("| " + " | ".join(map(str, row)) + " |" for row in rows)
+    return "\n".join(lines)
 
 
 def interval(cell: str) -> str:
@@ -188,6 +194,43 @@ def audit_tables(runs: dict) -> dict[str, str]:
     }
 
 
+def quality_tables(path: Path) -> dict[str, str]:
+    rows = read_csv(path)
+    by_model = {r["model"]: r for r in rows}
+    if len(rows) != len(quality.MODELS) or by_model.keys() != quality.MODELS.keys():
+        raise ValueError("Expected one aggregate for each R5 model")
+    conditions, paired, overview = [], [], []
+    for name, (_, model) in quality.MODELS.items():
+        row = by_model[name]
+        if set(row) != set(quality.FIELDS):
+            raise ValueError("Unexpected R5 aggregate columns")
+        gain, loss, both, neither = (int(row[k]) for k in quality.CELLS)
+        n = gain + loss + both + neither
+        if n != 25 or min(gain, loss, both, neither) < 0:
+            raise ValueError("Expected 25 paired documents per model")
+        usable = []
+        for config, label, count in (("E0", "baseline", loss + both), ("E2", "structural", gain + both)):
+            sums = [int(row[f"{config}_{score}_sum"]) for score in quality.SCORES]
+            if any(total < n or total > 5 * n for total in sums):
+                raise ValueError("Ordinal score sum outside R5 scale")
+            low, high = RateResult(count, n).wilson_95
+            usable.append(f"{count}/{n} ({count/n:.0%})")
+            conditions.append([model, f"{config} {label}", *[f"{total/n:.2f}" for total in sums],
+                               usable[-1], f"{low:.0%}–{high:.0%}"])
+        delta = 100 * (gain - loss) / n
+        change = f"{delta:+.0f} percentage points" if delta else "0 percentage points"
+        p = exact_binomial_two_sided(gain, gain + loss)
+        paired.append([model.split()[-1], gain, loss, both, neither, change, f"{p:.3f}"])
+        overview.append([model, *usable, change if delta else "No net change"])
+    return {
+        "quality_overview": table("Model | E0 baseline usable | E2 structural usable | Change", overview, text_columns=1),
+        "quality_conditions": table("Model | Prompt | Mean faithfulness | Mean coverage | Usable | Wilson 95% interval",
+                                    conditions, text_columns=2),
+        "quality_pairs": table("Model | Usable only with E2 | Usable only with E0 | Usable with both | "
+                               "Usable with neither | E2 minus E0 | Exact p", paired, text_columns=1),
+    }
+
+
 def render(text: str, names: tuple, tables: dict) -> str:
     for key in names:
         start, end = f"<!-- table:{key} -->", f"<!-- /table:{key} -->"
@@ -201,10 +244,10 @@ def render(text: str, names: tuple, tables: dict) -> str:
 def check_documents(*, write: bool = False) -> list[str]:
     runs = {name: [verified_rows(ARCHIVES / f"{name}_run_{i}", rid) for i, rid in enumerate(ids, 1)]
             for name, ids in RUNS.items()}
-    tables = {**project_tables(runs), **audit_tables(runs)}
+    tables = {**project_tables(runs), **audit_tables(runs), **quality_tables(ROOT / "docs/quality_aggregates.csv")}
     stale = []
-    for filename, names in (("README.md", ("split", "benign", "external")),
-                            ("docs/FINAL_REPORT.md", tuple(k for k in tables if k != "external"))):
+    for filename, names in (("README.md", ("split", "benign", "external", "quality_overview")),
+                            ("docs/FINAL_REPORT.md", tuple(k for k in tables if k not in ("external", "quality_overview")))):
         path = ROOT / filename
         text = path.read_text(encoding="utf-8")
         updated = render(text, names, tables)

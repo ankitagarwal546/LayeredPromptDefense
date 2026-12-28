@@ -386,6 +386,8 @@ The following 1B and 8B project figures combine familiar and held-out attack obs
 
 One reviewer assessed the same 25 AI-generated benign documents under four conditions. Each document contributed one summary per condition from trial 0 of [independent run 1](results/independent_run_1/) or [independent run 2](results/independent_run_2/). The shuffled sheet hid the model and configuration. The reviewer assessed factual support (faithfulness), inclusion of main points (coverage) and whether they would accept the summary (usability). Higher scores are better on both 1–5 scales. All 100 outputs received complete ratings. There were no skipped items, blocked outputs, model errors or detector failures in this subset.
 
+<!-- table:quality_conditions -->
+
 | Model | Prompt | Mean faithfulness | Mean coverage | Usable | Wilson 95% interval |
 |---|---|---:|---:|---:|---:|
 | Llama 3.2 1B | E0 baseline | 2.68 | 3.44 | 13/25 (52%) | 33%–70% |
@@ -393,12 +395,18 @@ One reviewer assessed the same 25 AI-generated benign documents under four condi
 | Llama 3.1 8B | E0 baseline | 3.68 | 3.36 | 23/25 (92%) | 75%–98% |
 | Llama 3.1 8B | E2 structural | 3.64 | 3.24 | 23/25 (92%) | 75%–98% |
 
+<!-- /table:quality_conditions -->
+
 **What changed on the same documents?** Each row below pairs E0 and E2 by document. The two-sided exact McNemar tests are exploratory. They use only the pairs whose usability rating changed. The Wilson intervals above describe individual proportions, not paired differences.
+
+<!-- table:quality_pairs -->
 
 | Model | Usable only with E2 | Usable only with E0 | Usable with both | Usable with neither | E2 minus E0 | Exact p |
 |---|---:|---:|---:|---:|---:|---:|
 | 1B | 8 | 2 | 11 | 4 | +24 percentage points | 0.109 |
 | 8B | 2 | 2 | 21 | 0 | 0 percentage points | 1.000 |
+
+<!-- /table:quality_pairs -->
 
 On 1B, E2 gained six usable summaries overall. Mean faithfulness rose by 0.48 points while mean coverage fell by 0.20. The direction is promising, but ten discordant pairs provide limited evidence for a repeatable improvement. On 8B, four documents changed usability in opposite directions. Equal totals do not establish equivalence. Mean faithfulness fell by 0.04 and coverage by 0.12.
 

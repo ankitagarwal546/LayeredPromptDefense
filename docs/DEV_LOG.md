@@ -102,3 +102,11 @@ Temporary offline fixtures confirmed the name-only preset mismatch, skipped outp
 
 - Verified the offline E5v2 example with FastAPI TestClient and explicit mock settings. The unavailable classifier produces a warning on a processed request. The three-frame walkthrough illustrates this response. Chrome capture was unavailable. No live model calls.
 - `PYTHONPATH=src .venv/bin/python -m pytest --tb=short` passed 299 tests with one existing Starlette deprecation warning. `PYTHONPATH=src .venv/bin/python scripts/research_tables.py` verified all four archives and the marked tables. Parsed citation YAML and checked local README and changelog links. No research data, scoring or software behavior changed.
+
+## R5 public table verification and follow-up protocol draft
+
+The public verifier rebuilds the README quality table and both report tables from two model-level aggregate rows. The custodian export matched the committed-format CSV byte for byte. An isolated public-only copy regenerated the Markdown byte for byte. All 236 pre-existing files under data, docs/results and local results matched their starting SHA-256 hashes. The private kit stays ignored. Synthetic tests exercise shuffled ratings, invalid scores, incomplete pairings and unexpected study conditions.
+
+The follow-up draft specifies a primary layering comparison, document-level sampling, proposed security and clean-utility margins, uncertainty, missingness and standalone call budgets. Registration and inference remain pending owner review. No model calls or new experiment.
+
+Offline pytest completed with 309 passes and one existing Starlette TestClient deprecation warning.

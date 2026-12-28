@@ -489,10 +489,16 @@ The findings are specific to these two models, these datasets, and these configu
 
 **All 100 clean summaries passed the keyword check, yet the reviewer judged 22 unusable.** One reviewer rated the same 25 documents under each condition without seeing the model or prompt label. All 100 ratings were complete.
 
+<!-- table:quality_overview -->
+
 | Model | E0 baseline usable | E2 structural usable | Change |
 |---|---:|---:|---:|
 | Llama 3.2 1B | 13/25 (52%) | 19/25 (76%) | +24 percentage points |
 | Llama 3.1 8B | 23/25 (92%) | 23/25 (92%) | No net change |
+
+<!-- /table:quality_overview -->
+
+The offline table verifier reads [two aggregate rows](docs/quality_aggregates.csv). Each row records the four paired usability counts and the faithfulness and coverage score sums for both prompts. These reproduce the means, Wilson intervals and exact paired tests. A custodian with the original private kit can run `python scripts/quality_aggregates.py results/quality_rating | diff - docs/quality_aggregates.csv` to verify the public counts. The command reads the kit and emits aggregate counts only.
 
 On 1B, mean faithfulness increased while coverage decreased. The sample is too small to establish a reliable usability gain. The [paired analysis and rating scales](docs/FINAL_REPORT.md#111-blinded-human-review-of-clean-summaries) explain what changed for individual documents and why the findings are preliminary.
 

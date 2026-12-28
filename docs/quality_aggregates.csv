@@ -1,0 +1,3 @@
+model,e2_only,e0_only,both,neither,E0_faithful_sum,E0_coverage_sum,E2_faithful_sum,E2_coverage_sum
+llama3.2:1b,8,2,11,4,67,86,79,81
+llama3.1:8b,2,2,21,0,92,84,91,81
