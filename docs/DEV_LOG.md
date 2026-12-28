@@ -110,3 +110,7 @@ The public verifier rebuilds the README quality table and both report tables fro
 The follow-up draft specifies a primary layering comparison, document-level sampling, proposed security and clean-utility margins, uncertainty, missingness and standalone call budgets. Registration and inference remain pending owner review. No model calls or new experiment.
 
 Offline pytest completed with 309 passes and one existing Starlette TestClient deprecation warning.
+
+## Synthetic follow-up study sample-size planning
+
+Ran `python scripts/simulate_layering_design.py` with 200,000 synthetic samples per endpoint and scenario and seed 20261027. At 850 hosts, a 10-point attack reduction and zero clean-utility change, the estimated joint power lower bound is 82.2% at 20% discordance with complete outcomes. It falls to 66.6% with 0.5% unknown pairs under adverse assignment. The draft records the sensitivity results and keeps final interval calibration and sample size pending. No models or study inputs were used. Offline pytest reported 312 passes with one existing Starlette warning. Public table verification passed and all 236 existing data and result files matched their baseline hashes.
