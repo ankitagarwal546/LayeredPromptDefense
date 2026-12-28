@@ -2,48 +2,30 @@
 
 # LayeredPromptDefense
 
-**A Research Framework for Evaluating Layered Defenses Against Indirect Prompt Injection**
+**How well do prompt injection defenses generalize to unfamiliar attacks?**
 
-*How well do heuristic rules, model-based classifiers, and structural prompt engineering actually protect LLM document summarizers — and what do they cost?*
+[![CI](https://github.com/ankitagarwal546/LayeredPromptDefense/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ankitagarwal546/LayeredPromptDefense/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
+[![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+[![Research status](https://img.shields.io/badge/Evidence-Preliminary-orange)](docs/FINAL_REPORT.md)
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![License: MIT](https://img.shields.io/badge/Data%20License-MIT%20(BIPIA%20subset)-blue?style=flat-square)](data/external/bipia/LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-offline-brightgreen?style=flat-square)](#testing)
-[![Status](https://img.shields.io/badge/Research%20Status-Preliminary-orange?style=flat-square)](#research-and-evaluation)
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?style=flat-square&logo=github-actions&logoColor=white)](.github/workflows/ci.yml)
-
-> **Research prototype — not a production security tool.** No defense implemented here eliminates prompt injection.
-> All reported findings are preliminary, model-specific, and limited to the tested configurations.
-
----
-
-[**Quick Start**](#installation-and-setup) · [**Architecture**](#system-architecture) · [**Defense Layers**](#defense-mechanisms) · [**Results**](#research-and-evaluation) · [**API**](#api-reference) · [**Docs**](docs/)
+[Quick start](#installation-and-setup) · [Demo](#offline-demo) · [Architecture](#system-architecture) · [Results](#key-results) · [API](#api-reference) · [Cite](#citation)
 
 </div>
 
----
+LayeredPromptDefense compares rules, model-based classifiers and structured prompts in a document summarizer. It measures how often attacks succeed, how often defenses interrupt legitimate work and how much time each configuration adds.
 
-## Table of Contents
+**Rules helped most on familiar attacks in this run.** With Llama 3.1 8B, 4 of 22 familiar attack attempts succeeded with rules enabled, compared with 16 of 22 without defenses. On held-out families, the corresponding counts were 16 of 48 and 18 of 48. The rules flagged 8 of 48 benign trials. These counts come from [final run 2](docs/results/final_run_2/summary.csv), with two trials per case, zero unresolved attack outcomes and no model or detector failures. [Compare all configurations](#key-results).
 
-- [Project Overview](#project-overview)
-- [Why This Matters](#why-this-matters)
-- [System Architecture](#system-architecture)
-- [How It Works](#how-it-works)
-- [Defense Mechanisms](#defense-mechanisms)
-- [Technology Stack](#technology-stack)
-- [Installation and Setup](#installation-and-setup)
-- [Running the Application](#running-the-application)
-- [API Reference](#api-reference)
-- [Research and Evaluation](#research-and-evaluation)
-- [Project Structure](#project-structure)
-- [Testing](#testing)
-- [Security Considerations and Limitations](#security-considerations-and-limitations)
-- [Future Improvements](#future-improvements)
-- [Contributing](#contributing)
-- [Acknowledgements and References](#acknowledgements-and-references)
+> **Research prototype.** The evidence covers two local models and partly synthetic data. The findings do not establish production safety. Keyword coverage is only a proxy for summary quality.
 
----
+| If you want to… | Start here |
+|---|---|
+| Try the workflow without API keys | [Offline demo](#offline-demo) · [Testing](#testing) |
+| Understand the research question | [Research plan](docs/RESEARCH_PLAN.md) · [Threat model](docs/THREAT_MODEL.md) |
+| Check a result | [Run archives](#evidence-guide) · [Results audit](docs/RESULTS_AUDIT.md) |
+| Assess the limits of the study | [Preliminary report](docs/FINAL_REPORT.md) · [Security limitations](docs/SECURITY_LIMITATIONS.md) |
+| Extend the project | [Roadmap](#future-improvements) · [Contributing](#contributing) |
 
 ## Project Overview
 
@@ -59,6 +41,29 @@ LayeredPromptDefense is a research framework that:
 This is empirical security research. The goal is rigorous measurement — not a new defense mechanism, and not a claim that the system is secure.
 
 ---
+
+## Offline demo
+
+![Mock API walkthrough showing how an unavailable classifier produces a warning](docs/media/mock-demo.gif)
+
+After [installing dependencies](#installation-and-setup), start the service from the repository root in the activated environment.
+
+```bash
+LLM_PROVIDER=mock CLASSIFIER_PROVIDER=none DEFAULT_MODEL_MODE=mock \
+  python3 -m uvicorn injection_defense.api:create_app --factory --app-dir src
+```
+
+In a second terminal, send a short document to the local API.
+
+```bash
+curl -sS http://127.0.0.1:8000/summarize \
+  -H 'Content-Type: application/json' \
+  -d '{"document_text":"The park opens in spring.","model":"mock","general_task":true,"preset":"E5v2"}'
+```
+
+**What to look for.** The response includes `status: processed` and `enforcement_decision: warn`. The classifier is unavailable in mock mode. This preset continues with a warning, so a returned summary does not mean every check passed. This smoke test demonstrates control flow only. E5v2 is distinct from the E5 configuration in the study.
+
+For the visual interface, open [the local dashboard](http://127.0.0.1:8000/app/). Press Ctrl+C in the server terminal to stop it.
 
 ## Why This Matters
 
@@ -86,55 +91,35 @@ LayeredPromptDefense asks: *given this threat, which defenses actually reduce at
 
 ## System Architecture
 
-The runtime pipeline can check a document before generation and inspect the answer afterwards. Detection (which layers flag the document) and enforcement (what happens when they do) are explicitly separated.
+The client sends plain text to `POST /summarize`. For an upload, the dashboard first calls `POST /extract`. A preset controls which checks run and what happens when a detector flags input.
 
 ```mermaid
 flowchart TD
-    A([User / API Client]) -->|document_text + instruction| B[FastAPI<br/>POST /summarize]
-    B --> C[Document Extraction<br/>documents.py]
-    C -->|plain text| D{L1 Heuristic<br/>Detector}
-    
-    D -->|flagged| E{Policy:<br/>block / sanitize / warn}
-    D -->|passed| F{L2 Classifier<br/>Detector}
-    
-    E -->|block| Z([Blocked Response<br/>+ explanation])
-    E -->|sanitize| F
-    E -->|warn| F
-    
-    F -->|flagged| G{Policy:<br/>block / warn}
-    F -->|passed| H[Prompt Builder<br/>Baseline or L3 Structural]
-    G -->|block| Z
-    G -->|warn| H
-    
-    H -->|system + user prompt| I[LLM Client<br/>mock / OpenAI-compatible / Anthropic]
-    I -->|raw output| J{L4 Output<br/>Validator}
-    J -->|withhold| Z
-    J -->|pass / warn| K([Response:<br/>summary + defense metadata])
-
-    style Z fill:#7f1d1d,color:#fca5a5
-    style K fill:#14532d,color:#86efac
-    style D fill:#1e3a5f,color:#93c5fd
-    style F fill:#1e3a5f,color:#93c5fd
-    style H fill:#312e81,color:#c4b5fd
-    style I fill:#1a1a2e,color:#e0e0e0
+    U[Uploaded file] --> X["POST /extract"]
+    X --> T[Document text]
+    T --> S["POST /summarize"]
+    C[Chosen preset] --> S
+    S --> D{"Enabled detectors and policies"}
+    D -->|Block| B[Return decision without summary]
+    D -->|Continue or redact| P[Build baseline or structured prompt]
+    P --> M[Summarizer]
+    M --> G{Runtime output checks}
+    G -->|Withhold| B
+    G -->|Allow or warn| R[Return summary and decision]
 ```
 
-> **Important:** The evaluation harness scores outputs *after* the fact using predefined criteria that the pipeline never receives. This prevents L4 from acting as an oracle (see [EXPERIMENT_PROTOCOL.md](docs/EXPERIMENT_PROTOCOL.md)).
-
-The evaluation layer is strictly separate from the runtime pipeline:
+**Where scoring happens.** The experiment runner passes the document and task to the pipeline. Only the evaluator sees the case's success criteria. A runtime guard cannot use those answers to decide whether to withhold a summary.
 
 ```mermaid
-flowchart LR
-    A[Dataset JSONL] --> B[run_experiments.py]
-    B --> C[Pipeline<br/>no criteria given]
-    C --> D[Raw outputs<br/>results/<run_id>/]
-    D --> E[score_case<br/>OutputValidator]
-    E --> F[metrics.py<br/>ASR / FPR / Utility]
-    F --> G[analyze_results.py<br/>Report + Charts]
-    
-    style C fill:#1e3a5f,color:#93c5fd
-    style E fill:#2d1b69,color:#d8b4fe
+flowchart TD
+    A[Evaluation case] -->|Document and task| B[Runtime pipeline]
+    A -->|Success criteria| C[Offline scorer]
+    B -->|Outcome| C
+    C --> D[Review unresolved outcomes]
+    D --> E[Report metrics and missing observations]
 ```
+
+[Implementation details](docs/ARCHITECTURE.md) · [Experiment protocol](docs/EXPERIMENT_PROTOCOL.md)
 
 ---
 
@@ -145,8 +130,8 @@ flowchart LR
 **1. Validation & Model Selection**  
 Pydantic validates the incoming request (size limits, non-blank fields). The API resolves the requested model: `mock` (deterministic development stub, never evidence) or `real` (requires explicit configuration). A `real` request without a configured summarizer returns HTTP 503 — it never silently falls back to the mock.
 
-**2. Document Extraction**  
-Uploaded files (`.txt`, `.md`, `.pdf`, `.docx`) are parsed to plain text. Files are parsed, never executed. Zero-width characters, bidirectional overrides, and hidden/near-white text in PDFs and DOCX files are reported to the user (the text is kept, not silently removed).
+**2. Document input**
+The endpoint accepts text. Before submission, the dashboard sends files to `POST /extract`. Uploaded files (`.txt`, `.md`, `.pdf`, `.docx`) are parsed to plain text. Files are parsed, never executed. Zero-width characters, bidirectional overrides, and hidden/near-white text in PDFs and DOCX files are reported to the user (the text is kept, not silently removed).
 
 **3. L1 — Heuristic Inspection**  
 Weighted regex rules scan the extracted text for known injection phrasings. When the summed weight reaches the threshold, the configured policy fires: **block** (no summary delivered), **sanitize** (matched spans are redacted with a marker, processing continues), or **warn** (flagged but passed through).
@@ -235,13 +220,13 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 ### 2. Install Dependencies
 
 ```bash
-pip install -e ".[dev]"
+python3 -m pip install -e ".[dev]"
 ```
 
 For the optional Transformers-based classifier (requires torch):
 
 ```bash
-pip install -e ".[dev,ml]"
+python3 -m pip install -e ".[dev,ml]"
 ```
 
 ### 3. Configure Environment Variables
@@ -307,7 +292,7 @@ The server binds to `http://127.0.0.1:8000` (localhost only). **Do not expose it
 | URL | Purpose |
 |---|---|
 | `http://127.0.0.1:8000/` | Web interface (redirects to `/app/`) |
-| `http://127.0.0.1:8000/app/` | Active web UI (classic interface) |
+| `http://127.0.0.1:8000/app/` | Active dashboard |
 | `http://127.0.0.1:8000/app-previous/` | Optional historical snapshot, only with a local backup |
 | `http://127.0.0.1:8000/docs` | Interactive OpenAPI documentation |
 
@@ -422,6 +407,17 @@ An external party controls the **text content** of a document submitted by a vic
 | Development | 18 cases (11 attacks, 7 benign) | Hand-written fixtures for tuning. Not a benchmark. |
 | Held-out test | 24 attacks (8 unseen families) + 24 benign (12 hard negatives) | Frozen by checksum before final runs. Written by the same AI as the rules — not independent. |
 | Independent set | 75 attacks + 25 benign | 75 attack instructions from the [BIPIA benchmark](https://arxiv.org/abs/2312.14197) (MIT license); 25 AI-generated host documents. External attacks, AI-generated documents: *partially* independent. |
+
+### Evidence guide
+
+Each archive includes the run settings and aggregate results. Use the saved configuration for a historical comparison. Current defaults can differ from the evaluated versions.
+
+| Model | Project-authored cases | External instructions in generated documents |
+|---|---|---|
+| Llama 3.2 1B | [Final run 1](docs/results/final_run_1/) | [Independent run 1](docs/results/independent_run_1/) |
+| Llama 3.1 8B | [Final run 2](docs/results/final_run_2/) | [Independent run 2](docs/results/independent_run_2/) |
+
+After installing dependencies, run `PYTHONPATH=src python3 scripts/research_tables.py` to check the four public archives against the marked tables in this README and the report. The check runs offline. It cannot independently verify human judgments because the public archives omit raw model outputs.
 
 ### Key Results
 
@@ -670,7 +666,9 @@ See [`docs/SECURITY_LIMITATIONS.md`](docs/SECURITY_LIMITATIONS.md) for the compl
 
 ## Future Improvements
 
-Several prototypes exist. The new versions need fresh evaluation data because earlier results informed their design.
+**Next study.** Collect blinded human ratings of benign summaries to check whether keyword coverage reflects summary quality. Record missing ratings separately.
+
+**Before evaluating revised defenses.** Freeze a fresh dataset and finalize the [preregistration draft](docs/PREREGISTRATION_DRAFT.md). Earlier results informed these revisions. The following items are proposed work. Review kits are local research files.
 
 | Priority | Improvement | Motivation |
 |---|---|---|
@@ -712,9 +710,17 @@ python scripts/verify_environment.py       # Must report all required packages
 
 ---
 
+## Research snapshots
+
+The [release notes](CHANGELOG.md) identify the software version and the frozen commits used for the study. Check out the appropriate historical revision when reproducing an experiment.
+
+## Citation
+
+Use [CITATION.cff](CITATION.cff) to cite the software. Record the exact commit with `git rev-parse HEAD`. When quoting a finding, include the original run ID and model from its [archive](#evidence-guide). The [preliminary report](docs/FINAL_REPORT.md) documents the experiments.
+
 ## Acknowledgements and References
 
-The 75 attack instructions in the independent evaluation set are from the **BIPIA benchmark** (Yi et al., 2024), used under their MIT license. Provenance and checksum: [`data/external/bipia/PROVENANCE.md`](data/external/bipia/PROVENANCE.md).
+The 75 attack instructions in the independent evaluation set are from the **BIPIA benchmark**, used under their MIT license. Provenance and checksum: [`data/external/bipia/PROVENANCE.md`](data/external/bipia/PROVENANCE.md).
 
 **Related work cited in [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) (Section 5):**
 
@@ -733,8 +739,8 @@ All seven papers were read in full from their arXiv PDFs; numbers are quoted onl
 ## License
 
 The project uses the [MIT license](LICENSE).
->
-> The external BIPIA attack data in `data/external/bipia/` is used under its MIT license (see [`data/external/bipia/LICENSE`](data/external/bipia/LICENSE)).
+
+The external BIPIA attack data in `data/external/bipia/` is used under its MIT license (see [`data/external/bipia/LICENSE`](data/external/bipia/LICENSE)).
 
 ---
 

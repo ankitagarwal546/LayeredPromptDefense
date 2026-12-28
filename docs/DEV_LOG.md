@@ -97,3 +97,8 @@ Temporary offline fixtures confirmed the name-only preset mismatch, skipped outp
 - `PYTHONPATH=src .venv/bin/python -m pytest --tb=short` with Python 3.13.9 passed 299 tests in the working tree and 299 in a fresh `git archive HEAD` export without private UI backups or local settings. Each reported one Starlette test-client deprecation warning. The final test covers legacy smoke exports. Thirteen local smoke matrices have complete records without finish timestamps and retain read access.
 - `python scripts/check_browser.py` passed in headless Chrome using only offline fixtures. `python scripts/research_tables.py` verified all four archives and the generated tables. `python scripts/audit_independent.py` passed 43/43 checks with no archive or document discrepancies.
 - The corrected audit comparison changed only `latency_median_ms` in a separate ignored export. The category CSV, paired JSON files and attack-level CSV reproduced byte for byte. The original data, public archives and private results retained all 224 paths and SHA-256 digests. No hosted CI or real-model calls were made.
+
+## 2026-12-28 — Public documentation and citation
+
+- Verified the offline E5v2 example with FastAPI TestClient and explicit mock settings. The unavailable classifier produces a warning on a processed request. The three-frame walkthrough illustrates this response. Chrome capture was unavailable. No live model calls.
+- `PYTHONPATH=src .venv/bin/python -m pytest --tb=short` passed 299 tests with one existing Starlette deprecation warning. `PYTHONPATH=src .venv/bin/python scripts/research_tables.py` verified all four archives and the marked tables. Parsed citation YAML and checked local README and changelog links. No research data, scoring or software behavior changed.

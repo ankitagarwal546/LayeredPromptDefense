@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "Please cite this software and record the commit used. For experimental results, include the archived run ID."
+type: software
+title: "LayeredPromptDefense"
+authors:
+  - family-names: "Agarwal"
+    given-names: "Ankit"
+repository-code: "https://github.com/ankitagarwal546/LayeredPromptDefense"
+license: MIT
+abstract: >-
+  A research framework for evaluating how layered defenses affect attack
+  success, false positives, summary utility and latency in LLM document
+  summarization.
+keywords:
+  - indirect prompt injection
+  - document summarization
+  - large language models
+  - empirical evaluation
