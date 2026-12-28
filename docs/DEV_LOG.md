@@ -114,3 +114,7 @@ Offline pytest completed with 309 passes and one existing Starlette TestClient d
 ## Synthetic follow-up study sample-size planning
 
 Ran `python scripts/simulate_layering_design.py` with 200,000 synthetic samples per endpoint and scenario and seed 20261027. At 850 hosts, a 10-point attack reduction and zero clean-utility change, the estimated joint power lower bound is 82.2% at 20% discordance with complete outcomes. It falls to 66.6% with 0.5% unknown pairs under adverse assignment. The draft records the sensitivity results and keeps final interval calibration and sample size pending. No models or study inputs were used. Offline pytest reported 312 passes with one existing Starlette warning. Public table verification passed and all 236 existing data and result files matched their baseline hashes.
+
+## Calibrated synthetic paired-margin tests
+
+Calibrated paired score cutoffs and evaluated them on independent boundary simulations with common and heterogeneous four-stratum probabilities. The highest observed validation false-pass rate was 2.21%. At 20% disagreement, 850 complete hosts gave a 78.1% joint-power lower bound. At 0.5% unknown pairs, 1,100 gave 79.6% and 1,200 gave 83.7%–83.8% across the two host designs. Updated the draft only. The offline suite passed 313 tests with one existing warning. Public tables verified and all 236 original data and result files matched their baseline hashes. Zero model calls.

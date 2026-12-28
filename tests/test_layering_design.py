@@ -23,3 +23,13 @@ def test_exactly_at_margin_does_not_pass():
 
 def test_all_unknown_pairs_fail_under_adverse_assignment():
     assert pass_rate(np.random.default_rng(5), 100, 850, .10, .20, .05, missing=1) == 0
+
+
+def test_stratified_draw_retains_scheduled_host_count():
+    from simulate_layering_design import stratified_counts, stratum_sizes
+
+    sizes = stratum_sizes(850)
+    assert sizes.tolist() == [213, 213, 212, 212]
+    counts = stratified_counts(np.random.default_rng(7), 50, sizes,
+                               [.06, .08, .12, .14], [.12, .16, .24, .28])
+    assert np.all(counts.sum(axis=1) == 850)
