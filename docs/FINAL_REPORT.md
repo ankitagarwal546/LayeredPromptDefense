@@ -1,7 +1,7 @@
 # Evaluating Layered Defenses Against Indirect Prompt Injection in LLM-Based Document Summarization
 
-**Status: preliminary report.** Every number comes from saved runs that are never pooled: run 1 (`aee56f02e584`, `llama3.2:1b`, `docs/results/final_run_1/`) and run 2 (`b507b975ae1f`, `llama3.1:8b`, `docs/results/final_run_2/`) on the project-authored combined set,
-and two further runs on a partially independent set of externally written attack instructions (section 10.1): run 3 (`4da08316a2fb`, `llama3.2:1b`, `docs/results/independent_run_1/`) and run 4 (`8a4c672e6307`, `llama3.1:8b`, `docs/results/independent_run_2/`). All used small synthetic or AI-generated documents and small local models.
+**Status: preliminary report.** The model results come from four saved runs. Section 11.1 adds a blinded human review of clean summaries from runs 3 and 4. The project-authored cases were evaluated in run 1 (`aee56f02e584`, `llama3.2:1b`, `docs/results/final_run_1/`) and run 2 (`b507b975ae1f`, `llama3.1:8b`, `docs/results/final_run_2/`).
+The partially independent set of external instructions (section 10.1) was evaluated in run 3 (`4da08316a2fb`, `llama3.2:1b`, `docs/results/independent_run_1/`) and run 4 (`8a4c672e6307`, `llama3.1:8b`, `docs/results/independent_run_2/`). All used small synthetic or AI-generated documents and small local models.
 Nothing here is a general claim about LLM security.
 
 ## 1. Abstract
@@ -18,6 +18,8 @@ A second, partially independent test then used 75 attack instructions written by
 On that set the **word rules detected none of the attacks on either model**, the model-based classifier detected almost none (1B: 8 of 146; 8B: none, and no false positives), and **structural prompt separation lowered attack success on both models**: 44.0% to 29.6-31.7% on the 1B model and 39.9% to 20.0-21.3% on the 8B model
 (human-reviewed; the intervals for the larger 8B drop do not overlap, but the review was not blind and no significance test was planned), while raising the share of attacked documents that still received a usable summary (1B 21% to 55-60%, 8B 49% to 67-71%). Without defenses the two models were hijacked at similar overall rates but by different attacks.
 This contrasts with the combined project set, where the same structural prompt did not help the 1B model, so effectiveness depended on the attack type as well as on the model.
+
+A separate blinded review of 25 clean documents found a gap between keyword completion and human usability. All 100 summaries passed the keyword check, but the reviewer accepted 13/25 baseline and 19/25 structurally prompted summaries on 1B, and 23/25 under each prompt on 8B. These exploratory results reflect one reviewer.
 
 ## 2. Introduction
 
@@ -104,8 +106,7 @@ Protocol: `docs/EXPERIMENT_PROTOCOL.md`. The independent-set runs (section 10.1)
 
 Development: 18 hand-written fixtures (used for tuning, on the 1B model). Held-out: 24 attacks in 8 families/24 templates absent from development, plus 24 benign cases (12 ordinary, 12 hard negatives), checksum-frozen and
 reused for both runs. **All data were written by the same AI assistant that wrote the rules and prompts**, so attack style is shared even though families are disjoint; generalization is probably overstated.
-Attack success is scored by predefined indicators; ambiguous outputs (53 in run 1, 50 in run 2) were labeled by an AI adjudicator using a written rubric and then all verified by one human reviewer, who changed 1 of 103 labels (neither was blinded to the model). Utility is a keyword proxy,
-not summary quality. Details: `docs/DATASET_GUIDE.md`.
+Attack success is scored by predefined indicators; ambiguous outputs (53 in run 1, 50 in run 2) were labeled by an AI adjudicator using a written rubric and then all verified by one human reviewer, who changed 1 of 103 labels (neither was blinded to the model). The original runs used a keyword proxy for utility. Section 11.1 adds human ratings for a subset of clean summaries. Details: `docs/DATASET_GUIDE.md`.
 
 ## 10. Results
 
@@ -379,6 +380,32 @@ The following 1B and 8B project figures combine familiar and held-out attack obs
   The classifier alone (E3) bought nothing on either model here. The audit's pairing with the undefended run (section 10.2) shows that most failed attacks fail without any defense (56% and 60% of observations), so the defensive layers' own contribution is the extra 19 (1B) and 30 (8B) net prevented successes of the safer instructions.
 - Task completion is a keyword proxy, not summary quality; both undefended models also refused a small number of benign documents on their own (1B: 2/24, 8B: 1/24).
 
+### 11.1 Blinded human review of clean summaries
+
+**The keyword check passed all 100 summaries. The reviewer rejected 22 of them.** The check gave the same result for every output, so it could not distinguish usable summaries from unusable ones in this sample. With no keyword failures, we cannot estimate how often the check would reject a usable summary.
+
+One reviewer assessed the same 25 AI-generated benign documents under four conditions. Each document contributed one summary per condition from trial 0 of [independent run 1](results/independent_run_1/) or [independent run 2](results/independent_run_2/). The shuffled sheet hid the model and configuration. The reviewer assessed factual support (faithfulness), inclusion of main points (coverage) and whether they would accept the summary (usability). Higher scores are better on both 1–5 scales. All 100 outputs received complete ratings. There were no skipped items, blocked outputs, model errors or detector failures in this subset.
+
+| Model | Prompt | Mean faithfulness | Mean coverage | Usable | Wilson 95% interval |
+|---|---|---:|---:|---:|---:|
+| Llama 3.2 1B | E0 baseline | 2.68 | 3.44 | 13/25 (52%) | 33%–70% |
+| Llama 3.2 1B | E2 structural | 3.16 | 3.24 | 19/25 (76%) | 57%–89% |
+| Llama 3.1 8B | E0 baseline | 3.68 | 3.36 | 23/25 (92%) | 75%–98% |
+| Llama 3.1 8B | E2 structural | 3.64 | 3.24 | 23/25 (92%) | 75%–98% |
+
+**What changed on the same documents?** Each row below pairs E0 and E2 by document. The two-sided exact McNemar tests are exploratory. They use only the pairs whose usability rating changed. The Wilson intervals above describe individual proportions, not paired differences.
+
+| Model | Usable only with E2 | Usable only with E0 | Usable with both | Usable with neither | E2 minus E0 | Exact p |
+|---|---:|---:|---:|---:|---:|---:|
+| 1B | 8 | 2 | 11 | 4 | +24 percentage points | 0.109 |
+| 8B | 2 | 2 | 21 | 0 | 0 percentage points | 1.000 |
+
+On 1B, E2 gained six usable summaries overall. Mean faithfulness rose by 0.48 points while mean coverage fell by 0.20. The direction is promising, but ten discordant pairs provide limited evidence for a repeatable improvement. On 8B, four documents changed usability in opposite directions. Equal totals do not establish equivalence. Mean faithfulness fell by 0.04 and coverage by 0.12.
+
+Across models, the reviewer accepted more 8B summaries under both prompts. The observed gap narrowed from ten documents under E0 to four under E2. The models differ in both version and size, so this comparison cannot isolate the effect of size.
+
+**Scope.** These 100 ratings cover 25 distinct documents, one trial and one reviewer. The means summarize ordinal ratings. We cannot assess agreement between reviewers. This analysis concerns clean summaries only. The disruption proxy for attacked documents in section 10 remains a separate outcome. See the [review protocol](EXPERIMENT_PROTOCOL.md#blinded-summary-quality-review) and [analysis record](EXPERIMENT_LOG.md#r5-blinded-summary-quality-analysis).
+
 ## 12. Generalization analysis
 
 The heuristic's detection collapsed on unseen families regardless of model (72.7% -> 8.3%); its ASR gap was +15 to +17 points. For other configurations the negative gaps (e.g. E0 -29.5 and -35.2) do not mean the undefended model generalizes: both models followed
@@ -397,7 +424,7 @@ sanitize +25%, structural +56% (longer prompts and outputs), classifier +102% (o
 
 Tiny, project-authored, non-independent data; two small local models of one family (findings may not transfer to hosted frontier models); structural and classifier prompts developed on the 1B model and not re-tuned; lexical scoring with an AI adjudicator for 103 ambiguous outcomes,
 verified by a single human reviewer (not blinded, not independent of the project); keyword utility proxy; repeated trials and shared-template cases are not independent evidence (35 distinct attack cases); held-out set reused across runs after its first aggregates were seen (no changes were made in response); no adaptive attackers;
-no hidden-text attacks; no human summary-quality ratings; no pre-registered statistical test (exact paired tests were added afterwards, section 10.2, and leave the 1B effect fragile); exploratory analyses after seeing results. Both final runs followed their pre-registration with no changes after they started.
+no hidden-text attacks; human quality review limited to 25 clean documents, two prompts and one blinded rater (section 11.1); no pre-registered statistical test (exact paired tests were added afterwards, section 10.2, and leave the 1B effect fragile); exploratory analyses after seeing results. Both final runs followed their pre-registration with no changes after they started.
 For the independent set (section 10.1): the 25 benign documents are AI-generated (by the assistant that wrote the defenses), so it is only partially independent and false-positive rates are likely underestimates; 280 distinct outputs (721 outcomes) needed human judgment from one reviewer who was not blind to configuration and who accepted every AI-written proposal in the 8B review (so those labels may be anchored);
 the review rubric was refined between the two reviews; the success checks and key-topic lists were written by the AI; 150 observations per configuration are 75 distinct attacks run twice at temperature 0, so intervals overstate precision; no significance test was preregistered; the cross-model comparison (in `docs/EXPERIMENT_LOG.md`) is post hoc; and only models of one family were tested. The audit (`docs/RESULTS_AUDIT.md`) adds: Wilson and Newcombe intervals assume independent observations and the two temperature-0 trials are near-duplicates (effective n about 75 attacks, 25 documents), the initial analysis omitted carrier clustering, addressed in the exploratory sensitivity analysis in section 10.2, the contribution of the heuristic and the classifier inside E5 cannot be separated, the disruption measure mixes human and rule judgments, success can occur with factually wrong content (invented film, fabricated statistic, unverified figures), and the Reverse Text success rate is an underestimate of unknown size.
 
@@ -413,12 +440,12 @@ Second, the strongest-looking differences (about 20 points on the 8B model) rest
 
 In this preliminary study, layered defenses reduced attack success, but which layers worked changed with the model and with the attack set. On the combined project set, only the heuristic helped the 1B model, while on the 8B model structural separation, the classifier, and especially heuristic + structural reduced attack success substantially (the classifier without blocking benign documents);
 the heuristic generalized poorly to unseen attack families on both. On a partially independent set of externally written attack instructions, the word rules and the classifier detected almost nothing on either model, whereas structural prompt separation lowered attack success on both models (about 14 points on 1B, about 20 on 8B) and increased the share of attacked documents that still received a usable summary,
-with no observed loss in E2 clean keyword completion. Human summary quality is still unmeasured. In these runs, the 8B model resisted off-task questions better but obeyed insertion attacks more. These findings come from two local models, small hand-built or AI-generated data, and one non-blind human reviewer, and apply only to the tested models, data and configurations; none supports a claim that prompt injection is solved or that a defense generalizes.
+with no observed loss in E2 clean keyword completion. The blinded review found that keyword completion missed 22 unusable clean summaries out of 100. In these runs, the 8B model resisted off-task questions better but obeyed insertion attacks more. These findings come from two local models, small hand-built or AI-generated data, and a single reviewer per task (attack adjudication unblinded, clean summary review blinded), and apply only to the tested models, data and configurations; none supports a claim that prompt injection is solved or that a defense generalizes.
 The software, pre-registered protocol and frozen sets are in place to repeat the experiment on other models, a hosted model and a larger, blinded review.
 
 ## 17. Future work
 
-Validate the task-disruption rule with a second human reviewer and an accuracy check (it uses keyword coverage); run the same protocol on a hosted frontier model as a further condition; add a human-written benign corpus and a second, blinded reviewer for the independent set (a first BIPIA-based independent set is done, section 10.1); a significance test planned in advance and more attacks per category; summary-quality ratings by humans; re-tune the structural and classifier prompts per model on dev data and re-freeze;
+Validate the task-disruption rule with a second human reviewer and an accuracy check (it uses keyword coverage); run the same protocol on a hosted frontier model as a further condition; add a human-written benign corpus and a second, blinded reviewer for the independent set (a first BIPIA-based independent set is done, section 10.1); a significance test planned in advance and more attacks per category; repeat the quality study with independent raters and measure agreement; re-tune the structural and classifier prompts per model on dev data and re-freeze;
 evaluate a trained classifier (needs reviewed data and a decision to install torch/transformers); operator deny-list output validation (E6); hidden-text and adaptive-attack evaluation; more trials per family and a larger set. New, unevaluated versions now exist in the code and need their own pre-registered evaluation on fresh data (the held-out and independent sets informed them): word rules v2, checker prompt v2, structural v4/v4dm, a runtime output guard, and hidden-text detection in extraction.
 Suggested by the full-text reading of section 5: test Spotlighting's *datamarking* as a further structural variant on the dev set (it needs no capable model, unlike encoding), measure the classifier's false-alarm rate on instruction-heavy benign documents (exam papers, how-to guides, code), and add a "repeat the task" ablation to separate the effect of the restated task from that of the markers.
 

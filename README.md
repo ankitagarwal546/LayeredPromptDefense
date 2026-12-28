@@ -485,6 +485,17 @@ The findings are specific to these two models, these datasets, and these configu
 
 5. **More capable models were not unconditionally safer.** The undefended 8B model was *more* often hijacked (48.6%) than the 1B model (34.3%) on the combined project set; the two were comparable on the independent set (39.9% vs. 44.0%).
 
+### Human summary quality
+
+**All 100 clean summaries passed the keyword check, yet the reviewer judged 22 unusable.** One reviewer rated the same 25 documents under each condition without seeing the model or prompt label. All 100 ratings were complete.
+
+| Model | E0 baseline usable | E2 structural usable | Change |
+|---|---:|---:|---:|
+| Llama 3.2 1B | 13/25 (52%) | 19/25 (76%) | +24 percentage points |
+| Llama 3.1 8B | 23/25 (92%) | 23/25 (92%) | No net change |
+
+On 1B, mean faithfulness increased while coverage decreased. The sample is too small to establish a reliable usability gain. The [paired analysis and rating scales](docs/FINAL_REPORT.md#111-blinded-human-review-of-clean-summaries) explain what changed for individual documents and why the findings are preliminary.
+
 ### Running Experiments
 
 ```bash
@@ -659,14 +670,14 @@ See [`docs/SECURITY_LIMITATIONS.md`](docs/SECURITY_LIMITATIONS.md) for the compl
 - Datasets are small and partly synthetic; the held-out set was written by the same AI that wrote the rules.
 - Two small local models of one family (Llama 3).
 - Attack success scoring is lexical with manual human review; one non-blinded reviewer.
-- Utility is measured by a keyword proxy, not summary quality.
+- The full study uses a keyword proxy. Human ratings cover only E0 and E2 on 25 clean documents from the independent set.
 - Results are reported as PRELIMINARY throughout all artifacts.
 
 ---
 
 ## Future Improvements
 
-**Next study.** Collect blinded human ratings of benign summaries to check whether keyword coverage reflects summary quality. Record missing ratings separately.
+**Next study.** Repeat the blinded quality review with a second independent rater and human-written documents. Measure agreement before combining ratings.
 
 **Before evaluating revised defenses.** Freeze a fresh dataset and finalize the [preregistration draft](docs/PREREGISTRATION_DRAFT.md). Earlier results informed these revisions. The following items are proposed work. Review kits are local research files.
 
@@ -674,7 +685,7 @@ See [`docs/SECURITY_LIMITATIONS.md`](docs/SECURITY_LIMITATIONS.md) for the compl
 |---|---|---|
 | Research | Evaluation on hosted frontier models (GPT-4o, Claude) | Current findings are limited to two small local models |
 | Research | Second, blinded human reviewer for attack labels | Current review is non-blinded; a kit is ready (`results/blind_review/`) |
-| Research | Human summary-quality ratings on benign subsets | Current utility metric is a keyword proxy; rating kit is ready (`results/quality_rating/`) |
+| Research | Replicate the [clean summary review](#human-summary-quality) | Check how consistently reviewers judge faithfulness, coverage and usability |
 | Research | Datamarking variant (Spotlighting) evaluation | Promising in Hines et al.; a code version exists but is unevaluated |
 | Research | Classifier false-alarm rate on instruction-heavy documents | Current FPR uses clean documents only; SQL/question-heavy text has higher risk |
 | Defense | Trained local classifier (HuggingFace Transformers) | Prompt-based classifier is expensive and injectable |
