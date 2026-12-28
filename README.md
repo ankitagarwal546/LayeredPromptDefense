@@ -683,9 +683,7 @@ See [`docs/SECURITY_LIMITATIONS.md`](docs/SECURITY_LIMITATIONS.md) for the compl
 
 ## Future Improvements
 
-**Next study.** Repeat the blinded quality review with a second independent rater and human-written documents. Measure agreement before combining ratings.
-
-**Before evaluating revised defenses.** Freeze a fresh dataset and finalize the [preregistration draft](docs/PREREGISTRATION_DRAFT.md). Earlier results informed these revisions. The following items are proposed work. Review kits are local research files.
+**Planned layering study.** The [unregistered draft](docs/PREREGISTRATION_DRAFT.md) proposes comparing E4 (rules plus the structural prompt) with E2 (the structural prompt alone) on fresh host documents. It provisionally budgets 1,200 hosts based on synthetic sample-size planning. Reproduce the planning calculation with `python scripts/simulate_layering_design.py`. The script reads no study data and makes no model calls. Finalize the sample, review budget and analysis plan before registration. Review kits and individual ratings stay local.
 
 | Priority | Improvement | Motivation |
 |---|---|---|
