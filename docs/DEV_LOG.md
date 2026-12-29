@@ -118,3 +118,7 @@ Ran `python scripts/simulate_layering_design.py` with 200,000 synthetic samples 
 ## Calibrated synthetic paired-margin tests
 
 Calibrated paired score cutoffs and evaluated them on independent boundary simulations with common and heterogeneous four-stratum probabilities. The highest observed validation false-pass rate was 2.21%. At 20% disagreement, 850 complete hosts gave a 78.1% joint-power lower bound. At 0.5% unknown pairs, 1,100 gave 79.6% and 1,200 gave 83.7%–83.8% across the two host designs. Updated the draft only. The offline suite passed 313 tests with one existing warning. Public tables verified and all 236 original data and result files matched their baseline hashes. Zero model calls.
+
+## 2026-12-29 — Retrospective comparison of E2 and E4
+
+Added a [literature review and validation summary](PHASE_2_RESEARCH_VALIDATION.md) and a [paired analysis](PAIRED_LAYERING_REANALYSIS.md) of archived attack success and clean keyword completion. The script reports missing-label bounds, sensitivity to adjudication and carrier-level bootstrap estimates. Repeated execution reproduced the JSON byte-for-byte. The offline suite passed all 325 tests, including 12 new checks, with one existing Starlette warning. No model calls, new annotations or changes to archived outcomes.
